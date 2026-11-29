@@ -574,7 +574,7 @@ export function DashboardComercial() {
               <table className="w-full table-fixed text-sm">
                 <colgroup>
                   <col />
-                  <col className="w-[5.25rem]" />
+                  <col className="w-[5.75rem]" />
                   <col className="w-12" />
                   <col className="w-[3.75rem]" />
                   <col className="w-[3.25rem]" />
@@ -609,12 +609,16 @@ export function DashboardComercial() {
                       );
                     }
                     return linhas.slice(0, 8).map((c) => {
+                      // Venda fechada sem valor no CRM: ROI seria 0x falso, então fica "—".
+                      const vendaSemValor = c.vendas > 0 && c.valor_cents === 0;
                       const roi =
-                        c.investido_cents && c.investido_cents > 0 ? c.valor_cents / c.investido_cents : null;
+                        c.investido_cents && c.investido_cents > 0 && !vendaSemValor
+                          ? c.valor_cents / c.investido_cents
+                          : null;
                       return (
                         <tr key={c.chave} className="border-b border-border/60 last:border-0">
-                          <td className={`${TD} truncate text-text`} title={c.nome}>
-                            {c.nome}
+                          <td className={TD} title={c.nome}>
+                            <span className="line-clamp-2 break-words text-[13px] leading-snug text-text">{c.nome}</span>
                           </td>
                           <td className={`${TD} truncate text-text-muted`} title={c.canal}>
                             {c.canal}
@@ -634,7 +638,9 @@ export function DashboardComercial() {
                               roi == null ? "text-text-subtle" : roi >= 1 ? "text-success-fg" : "text-text-muted"
                             }`}
                           >
-                            {roi == null ? "—" : `${roi.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}x`}
+                            <span title={vendaSemValor ? "Há venda sem valor preenchido no CRM" : undefined}>
+                              {roi == null ? "—" : `${roi.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}x`}
+                            </span>
                           </td>
                         </tr>
                       );
