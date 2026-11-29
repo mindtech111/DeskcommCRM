@@ -31,6 +31,9 @@ export interface Oportunidade {
   lead_id: string;
   titulo: string | null;
   contato: string | null;
+  /** Contato do lead, para a foto de perfil (ausente em respostas antigas). */
+  contato_id?: string | null;
+  tem_foto?: boolean;
   etapa: string | null;
   probabilidade: number | null;
   valor_cents: number | null;

@@ -12,6 +12,7 @@
  *  - vendido ≠ recebido; investimento e ROI vêm do gasto por anúncio lido
  *    da Meta (só leitura) e ficam "—" onde não há gasto ligado.
  */
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
@@ -234,13 +235,16 @@ function FunilVisual({ etapas }: { etapas: RespostaDashboard["funil"] }) {
   );
 }
 
-function Iniciais({ nome }: { nome: string }) {
+/** Foto de perfil do WhatsApp quando existe; senão (ou se falhar), as iniciais. */
+function AvatarDoContato({ nome, contatoId, temFoto }: { nome: string; contatoId?: string | null; temFoto?: boolean }) {
   const partes = nome.replace(/[^\p{L}\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
   const ini = ((partes[0]?.[0] ?? "") + (partes.length > 1 ? (partes[partes.length - 1]?.[0] ?? "") : "")).toUpperCase() || "·";
   return (
-    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-elevated text-[11px] font-semibold text-text-muted">
-      {ini}
-    </span>
+    <Avatar className="h-8 w-8 shrink-0">
+      {/* Só pede a rota quando há arquivo: evita um 404 por contato sem foto. */}
+      {temFoto && contatoId ? <AvatarImage src={`/api/v1/contacts/${contatoId}/avatar`} alt="" className="object-cover" /> : null}
+      <AvatarFallback className="bg-surface-elevated text-[11px] font-semibold text-text-muted">{ini}</AvatarFallback>
+    </Avatar>
   );
 }
 
@@ -685,7 +689,7 @@ export function DashboardComercial() {
                       <tr key={o.lead_id} className="border-b border-border/60 last:border-0">
                         <td className={TD}>
                           <span className="flex min-w-0 items-center gap-2">
-                            <Iniciais nome={nome} />
+                            <AvatarDoContato nome={nome} contatoId={o.contato_id} temFoto={o.tem_foto} />
                             <span className="min-w-0">
                               <span className="block truncate text-text" title={nome}>
                                 {nome}

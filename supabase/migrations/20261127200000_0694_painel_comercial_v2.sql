@@ -271,6 +271,8 @@ begin
                    'lead_id', a.id,
                    'titulo', a.title,
                    'contato', coalesce(nullif(c.display_name, ''), nullif(c.name, ''), a.title),
+                   'contato_id', c.id,
+                   'tem_foto', (c.avatar_storage_path is not null and not coalesce(c.is_anonymized, false)),
                    'etapa', a.etapa_nome,
                    'probabilidade', a.win_probability,
                    'valor_cents', a.value_cents,
