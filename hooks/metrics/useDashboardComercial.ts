@@ -5,10 +5,19 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import { FRESCURA_DA_TELA_MS } from "@/lib/query/frescura";
 
+import type { CampanhaDoDashboard } from "@/lib/metrics/campanhas-do-dashboard";
+
 import type { FiltroComercial, Oportunidade, RespostaComercial } from "./usePainelComercial";
 
 export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"> {
   prioridades: Array<Oportunidade & { interesse: string | null }>;
+  campanhas: CampanhaDoDashboard[];
+  meta_ads: {
+    conectado: boolean;
+    falha: string | null;
+    investido_cents: number | null;
+    lido_em: string | null;
+  };
   anterior: {
     inicio: string;
     fim: string;

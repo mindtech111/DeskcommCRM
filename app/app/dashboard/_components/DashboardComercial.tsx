@@ -9,8 +9,8 @@
  * Regras de leitura que a tela mantém:
  *  - o funil é POR SAFRA (dos leads do período, até onde cada um chegou);
  *  - "Vendas" e "Faturamento" contam o que FECHOU no período;
- *  - vendido ≠ recebido; ROI e custo por lead ficam "—" até o gasto de
- *    anúncio estar ligado ao painel (não se inventa número).
+ *  - vendido ≠ recebido; investimento e ROI vêm do gasto por anúncio lido
+ *    da Meta (só leitura) e ficam "—" onde não há gasto ligado.
  */
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -25,6 +25,7 @@ import {
   CalendarCheck,
   CurrencyCircleDollar,
   Funnel,
+  Info,
   ShoppingBag,
   UserCheck,
   UsersThree,
@@ -143,11 +144,13 @@ function CardKpi({
 
 function Cartao({
   titulo,
+  info,
   acao,
   rodape,
   children,
 }: {
   titulo: string;
+  info?: string;
   acao?: React.ReactNode;
   rodape?: React.ReactNode;
   children: React.ReactNode;
@@ -155,7 +158,14 @@ function Cartao({
   return (
     <section className="flex min-w-0 flex-col rounded-lg border border-border bg-surface">
       <header className="flex min-h-12 items-center justify-between gap-3 px-4 pt-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-text">{titulo}</h2>
+        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text">
+          {titulo}
+          {info ? (
+            <span title={info} aria-label={info} className="cursor-help text-text-subtle">
+              <Info size={14} />
+            </span>
+          ) : null}
+        </h2>
         {acao}
       </header>
       <div className="flex flex-1 flex-col pb-2">{children}</div>
@@ -167,33 +177,51 @@ function Cartao({
 const TH = "px-2 py-2 text-[11px] font-medium text-text-muted first:pl-4 last:pr-4";
 const TD = "px-2 py-2.5 first:pl-4 last:pr-4";
 
+/** Do verde-escuro ao laranja, como na referência da gestão comercial. */
+const PALETA_FUNIL = ["#1d4d33", "#2c6b3d", "#4a8a45", "#78a650", "#a8be57", "#d6c556", "#ebb54c", "#e59d3c", "#d9862f"];
+function corDaFaixa(i: number, n: number): string {
+  if (n <= 1) return PALETA_FUNIL[0] as string;
+  const idx = Math.round((i / (n - 1)) * (PALETA_FUNIL.length - 1));
+  return PALETA_FUNIL[idx] as string;
+}
+
 /** Funil em trapézio: faixas com afunilamento fixo (forma), números reais na lista ao lado. */
 function FunilVisual({ etapas }: { etapas: RespostaDashboard["funil"] }) {
   const n = etapas.length || 1;
-  const altura = 26;
+  const altura = 28;
   const h = n * altura;
-  const larg = 220;
-  const tons = ["#e4e5e8", "#d3d5d9", "#b9bcc2", "#9da0a7", "#7e8189", "#5f626a", "#40434a", "#2a2c30"];
+  const larg = 200;
   return (
-    <div className="grid grid-cols-[minmax(0,13rem)_minmax(0,1fr)] items-center gap-4 px-4">
-      <svg viewBox={`0 0 ${larg} ${h}`} className="h-auto w-full" role="img" aria-label="Funil comercial">
+    <div className="grid grid-cols-[minmax(0,9.5rem)_minmax(0,1fr)] items-center pl-4">
+      <svg
+        viewBox={`0 0 ${larg} ${h}`}
+        preserveAspectRatio="none"
+        style={{ height: h }}
+        className="w-full"
+        role="img"
+        aria-label="Funil comercial"
+      >
         {etapas.map((e, i) => {
-          const topo = 8 + (i / n) * (larg / 2 - 34);
-          const base = 8 + ((i + 1) / n) * (larg / 2 - 34);
+          const topo = 4 + (i / n) * (larg / 2 - 30);
+          const base = 4 + ((i + 1) / n) * (larg / 2 - 30);
           const y = i * altura;
-          const cor = e.ganho ? "var(--color-success)" : (tons[Math.min(i, tons.length - 1)] ?? "#2a2c30");
           return (
             <polygon
               key={e.etapa_id}
-              points={`${topo},${y + 1} ${larg - topo},${y + 1} ${larg - base},${y + altura - 1} ${base},${y + altura - 1}`}
-              fill={cor}
+              points={`${topo},${y + 1.5} ${larg - topo},${y + 1.5} ${larg - base},${y + altura - 1.5} ${base},${y + altura - 1.5}`}
+              fill={corDaFaixa(i, n)}
             />
           );
         })}
       </svg>
-      <ul className="min-w-0 text-sm">
+      <ul className="min-w-0 text-[13px]">
         {etapas.map((e) => (
-          <li key={e.etapa_id} className="grid h-[26px] grid-cols-[minmax(0,1fr)_3rem_3.25rem] items-center gap-2">
+          <li
+            key={e.etapa_id}
+            className="grid grid-cols-[1.25rem_minmax(0,1fr)_2.5rem_3rem] items-center gap-2"
+            style={{ height: altura }}
+          >
+            <span className="h-px w-full bg-border-strong" aria-hidden />
             <span className="truncate text-text" title={e.nome}>
               {e.nome}
             </span>
@@ -218,7 +246,7 @@ function Iniciais({ nome }: { nome: string }) {
 
 function Chance({ p }: { p: number | null }) {
   if (p == null) return <span className="text-text-subtle">—</span>;
-  const variant = p >= 70 ? "success" : p >= 40 ? "info" : p >= 20 ? "warning" : "neutral";
+  const variant = p >= 60 ? "success" : p >= 35 ? "warning" : "neutral";
   return <Badge variant={variant}>{p}%</Badge>;
 }
 
@@ -230,6 +258,7 @@ export function DashboardComercial() {
   const [pipeline, setPipeline] = useState<string | null>(null);
   const [comparar, setComparar] = useState(true);
   const [verFiltros, setVerFiltros] = useState(false);
+  const [filtroCampanha, setFiltroCampanha] = useState<"todas" | "meta" | "outros">("todas");
   const janela = atalho === "livre" ? livre : janelaDoAtalho(atalho);
   const { data, isLoading, isError, refetch, isFetching } = useDashboardComercial({ ...janela, pipeline });
   const r = data?.data;
@@ -430,8 +459,11 @@ export function DashboardComercial() {
           ) : null}
 
           <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            <Cartao titulo="Funil comercial">
-              <div className="grid h-full grid-cols-1 items-center gap-4 pb-2 md:grid-cols-[minmax(0,1fr)_11rem] md:pr-4">
+            <Cartao
+              titulo="Funil comercial"
+              info="Por safra: dos leads que entraram no período, quantos chegaram a cada etapa (até hoje)."
+            >
+              <div className="grid h-full grid-cols-1 items-center gap-4 pb-2 md:grid-cols-[minmax(0,1fr)_10.5rem] md:pr-4">
                 <FunilVisual etapas={r.funil} />
                 <div className="mx-4 flex flex-col justify-center gap-4 rounded-lg bg-surface-elevated p-4 md:mx-0">
                   <div>
@@ -452,7 +484,7 @@ export function DashboardComercial() {
               </div>
             </Cartao>
 
-            <Cartao titulo="Leads por canal de origem">
+            <Cartao titulo="Leads por canal de origem" info="Leads que entraram no período, pela origem registrada no CRM.">
               <table className="w-full table-fixed text-sm">
                 <colgroup>
                   <col />
@@ -507,25 +539,48 @@ export function DashboardComercial() {
             </Cartao>
           </div>
 
-          <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <Cartao
               titulo="Desempenho por campanha"
+              info="Leads do período casados com a campanha pelo anúncio de origem. Investimento lido da Meta (só leitura); ROI = faturamento ÷ investimento."
+              acao={
+                <select
+                  aria-label="Filtrar campanhas"
+                  className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-text"
+                  value={filtroCampanha}
+                  onChange={(e) => setFiltroCampanha(e.target.value as typeof filtroCampanha)}
+                >
+                  <option value="todas">Todas as campanhas</option>
+                  <option value="meta">Meta Ads</option>
+                  <option value="outros">Outros canais</option>
+                </select>
+              }
               rodape={
-                <span className="text-text-muted">
-                  {INT.format(r.sem_anuncio)} leads sem campanha identificada · ROI aparece quando o gasto do Meta for ligado
-                  ao painel
+                <span className="flex flex-wrap items-center justify-between gap-2 text-text-muted">
+                  <span>
+                    {r.meta_ads.investido_cents != null
+                      ? `Investido na Meta no período: ${reais(r.meta_ads.investido_cents)}`
+                      : r.meta_ads.conectado
+                        ? "Gasto da Meta indisponível agora"
+                        : "Meta Ads não conectada: sem investimento e ROI"}
+                    {` · ${INT.format(r.sem_anuncio)} leads sem campanha`}
+                  </span>
+                  <Link href="/app/ads/meta" className="font-medium text-text underline-offset-2 hover:underline">
+                    Ver todas as campanhas →
+                  </Link>
                 </span>
               }
             >
               <table className="w-full table-fixed text-sm">
                 <colgroup>
                   <col />
-                  <col className="w-[5.5rem]" />
+                  <col className="w-[5.25rem]" />
                   <col className="w-12" />
-                  <col className="w-[4.25rem]" />
-                  <col className="w-14" />
+                  <col className="w-[3.75rem]" />
+                  <col className="w-[3.25rem]" />
                   <col className="w-[5.5rem]" />
-                  <col className="w-12" />
+                  <col className="w-[5.25rem]" />
+                  <col className="w-[3.25rem]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left">
@@ -535,46 +590,63 @@ export function DashboardComercial() {
                     <th className={`${TH} text-right`}>Agend.</th>
                     <th className={`${TH} text-right`}>Vendas</th>
                     <th className={`${TH} text-right`}>Faturamento</th>
-                    <th className={`${TH} text-right`} title="Ligar o gasto do Meta ao painel">
-                      ROI
-                    </th>
+                    <th className={`${TH} text-right`}>Investido</th>
+                    <th className={`${TH} text-right`}>ROI</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {r.anuncios.length === 0 ? (
-                    <tr>
-                      <td className={`${TD} text-text-muted`} colSpan={7}>
-                        Nenhum lead com campanha no período.
-                      </td>
-                    </tr>
-                  ) : (
-                    r.anuncios.slice(0, 8).map((a) => {
-                      const nome = a.anuncio.replace(/^Anúncio: /, "");
+                  {(() => {
+                    const linhas = r.campanhas.filter((c) =>
+                      filtroCampanha === "todas" ? true : filtroCampanha === "meta" ? c.canal === "Meta Ads" : c.canal !== "Meta Ads",
+                    );
+                    if (linhas.length === 0) {
                       return (
-                        <tr key={a.anuncio} className="border-b border-border/60 last:border-0">
-                          <td className={`${TD} truncate text-text`} title={nome}>
-                            {nome}
-                          </td>
-                          <td className={`${TD} truncate text-text-muted`} title={a.canal}>
-                            {a.canal}
-                          </td>
-                          <td className={`${TD} text-right tabular-nums`}>{a.leads}</td>
-                          <td className={`${TD} text-right tabular-nums`}>{a.agendamentos ?? "—"}</td>
-                          <td className={`${TD} text-right tabular-nums`}>{a.vendas}</td>
-                          <td className={`${TD} text-right tabular-nums`}>{a.valor_cents ? reais(a.valor_cents) : "—"}</td>
-                          <td className={`${TD} text-right text-text-subtle`} title="Ligar o gasto do Meta ao painel">
-                            —
+                        <tr>
+                          <td className={`${TD} text-text-muted`} colSpan={8}>
+                            Nenhuma campanha no período.
                           </td>
                         </tr>
                       );
-                    })
-                  )}
+                    }
+                    return linhas.slice(0, 8).map((c) => {
+                      const roi =
+                        c.investido_cents && c.investido_cents > 0 ? c.valor_cents / c.investido_cents : null;
+                      return (
+                        <tr key={c.chave} className="border-b border-border/60 last:border-0">
+                          <td className={`${TD} truncate text-text`} title={c.nome}>
+                            {c.nome}
+                          </td>
+                          <td className={`${TD} truncate text-text-muted`} title={c.canal}>
+                            {c.canal}
+                          </td>
+                          <td className={`${TD} text-right tabular-nums`}>{c.leads}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{c.agendamentos ?? "—"}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{c.vendas}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{c.valor_cents ? reais(c.valor_cents) : "—"}</td>
+                          <td
+                            className={`${TD} text-right tabular-nums text-text-muted`}
+                            title={c.investido_cents && c.leads ? `Custo por lead: ${reais(c.investido_cents / c.leads)}` : undefined}
+                          >
+                            {c.investido_cents == null ? "—" : reais(c.investido_cents)}
+                          </td>
+                          <td
+                            className={`${TD} text-right font-medium tabular-nums ${
+                              roi == null ? "text-text-subtle" : roi >= 1 ? "text-success-fg" : "text-text-muted"
+                            }`}
+                          >
+                            {roi == null ? "—" : `${roi.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}x`}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </Cartao>
 
             <Cartao
               titulo="Oportunidades com maior chance de fechamento"
+              info="Abertas, ordenadas por valor × chance da etapa. Interesse: campo do lead, tag ou tema da campanha de origem."
               rodape={
                 <Link href={`/app/pipelines/${r.pipeline.id}`} className="font-medium text-text underline-offset-2 hover:underline">
                   Ver todas as oportunidades →

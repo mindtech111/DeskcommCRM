@@ -449,3 +449,37 @@ export async function lerInsights(
   if (!repetida.ok) return repetida;
   return { ...repetida, aviso: AVISO_DO_CONNECT_RATE_AUSENTE };
 }
+
+/** Uma linha de gasto por anúncio, com a campanha a que ele pertence. */
+export interface GastoDoAnuncio {
+  ad_id?: string;
+  ad_name?: string;
+  campaign_id?: string;
+  campaign_name?: string;
+  spend?: string;
+}
+
+/**
+ * Gasto do período no nível de ANÚNCIO, com a campanha de cada um.
+ *
+ * É a ponte do dashboard comercial: o lead que chega pelo clique para o
+ * WhatsApp traz o `ad_id` (source_metadata), e é por ele que se casa o lead
+ * com a campanha e com o investimento. Só lê (`ads_read`); uma chamada.
+ */
+export async function lerGastoPorAnuncio(
+  token: string,
+  contaId: string,
+  de: string,
+  ate: string,
+): Promise<ResultadoDeLeitura<GastoDoAnuncio[]>> {
+  return buscarPaginado<GastoDoAnuncio>(
+    montarUrl(`${encodeURIComponent(contaId)}/insights`, {
+      level: "ad",
+      fields: "ad_id,ad_name,campaign_id,campaign_name,spend",
+      time_range: JSON.stringify({ since: de, until: ate }),
+      limit: "500",
+    }),
+    token,
+    "insights_por_anuncio",
+  );
+}

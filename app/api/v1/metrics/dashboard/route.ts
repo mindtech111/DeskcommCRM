@@ -19,6 +19,15 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import {
+  interesseDaOrigem,
+  lerGastoComCache,
+  montarCampanhas,
+  type LinhaPorAnuncioId,
+  type LinhaRotulada,
+} from "@/lib/metrics/campanhas-do-dashboard";
+import { lerCredencialDeLeitura } from "@/lib/plataformas-de-anuncio/credenciais-de-leitura";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 
@@ -110,19 +119,56 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const prioridades = (resposta.prioridades as Prioridade[] | undefined) ?? [];
   const ids = [...new Set(prioridades.map((p) => p.responsavel_id).filter((v): v is string => !!v))];
-  const nomes = await nomesDosAtendentes(ids);
+
+  // Gasto por anúncio na Meta (só leitura, cache de 10 min). Sem conexão ou com
+  // falha, a tabela de campanhas continua de pé — só sem investimento/ROI.
+  const leituraMeta = (async () => {
+    const credencial = await lerCredencialDeLeitura(createAdminClient(), authz.org.orgId, "meta_ads");
+    if (!credencial.ok) return { conectado: false as const, falha: credencial.motivo };
+    const conta = credencial.credencial.contaPadrao;
+    if (!conta) return { conectado: true as const, falha: "sem_conta_padrao" };
+    const gasto = await lerGastoComCache(authz.org.orgId, credencial.credencial.accessToken, conta, inicioDia, fimDia);
+    if (!gasto.ok) {
+      logger.warn("[metrics.dashboard] gasto da Meta indisponível", { requestId, falha: gasto.falha });
+      return { conectado: true as const, falha: gasto.falha };
+    }
+    return { conectado: true as const, falha: null, conta, gastos: gasto.dados };
+  })().catch((e: unknown) => ({
+    conectado: true as const,
+    falha: e instanceof Error ? e.message : "falha",
+  }));
+
+  const [nomes, meta] = await Promise.all([nomesDosAtendentes(ids), leituraMeta]);
+  const gastos = "gastos" in meta ? (meta.gastos ?? null) : null;
+  const campanhaDoAnuncio = new Map((gastos ?? []).filter((g) => g.ad_id).map((g) => [g.ad_id as string, g.campaign_name ?? null]));
+  const campanhas = montarCampanhas(
+    (resposta.por_anuncio_id as LinhaPorAnuncioId[] | undefined) ?? [],
+    (resposta.anuncios as LinhaRotulada[] | undefined) ?? [],
+    gastos,
+  );
 
   return ok(
     {
       ...resposta,
       janela: { inicio: inicioDia, fim: fimDia, fuso: "America/Sao_Paulo" },
+      campanhas,
+      meta_ads: {
+        conectado: meta.conectado,
+        falha: meta.falha,
+        investido_cents: gastos ? campanhas.reduce((s, c) => s + (c.investido_cents ?? 0), 0) : null,
+        lido_em: gastos ? new Date().toISOString() : null,
+      },
       prioridades: prioridades.map((p) => ({
         ...p,
         responsavel: p.responsavel_id ? (nomes.get(p.responsavel_id) ?? null) : null,
         interesse:
           ((resposta.extra as { interesses?: Record<string, string> } | undefined)?.interesses ?? {})[
             String(p.lead_id)
-          ] ?? null,
+          ] ??
+          interesseDaOrigem(
+            typeof p.ad_id === "string" ? campanhaDoAnuncio.get(p.ad_id) : null,
+            typeof p.ad_titulo === "string" ? p.ad_titulo : null,
+          ),
       })),
     },
     { requestId },

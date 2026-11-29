@@ -232,6 +232,20 @@ begin
                    'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
                  ) as c
                  from safra where anuncio is not null group by anuncio order by count(*) desc limit 20) x),
+    -- Por ID de anúncio da Meta (source_metadata.ad_id, gravado no clique para o
+    -- WhatsApp): a rota do dashboard junta isto ao gasto por anúncio lido da
+    -- Meta e agrupa por campanha para o ROI.
+    'por_anuncio_id', (select coalesce(jsonb_agg(c), '[]'::jsonb) from (
+                 select jsonb_build_object(
+                   'ad_id', source_metadata->>'ad_id',
+                   'anuncio', min(anuncio),
+                   'leads', count(*),
+                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where pos_max >= v_pos_agend) end,
+                   'vendas', count(*) filter (where status = 'won'),
+                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
+                 ) as c
+                 from safra where coalesce(source_metadata->>'ad_id', '') ~ '^[0-9]{5,30}$'
+                 group by source_metadata->>'ad_id') x),
     'sem_anuncio', (select count(*) from safra where anuncio is null),
     'diario', (with dias as (
                    select g.dia::date as dia
@@ -260,6 +274,8 @@ begin
                    'etapa', a.etapa_nome,
                    'probabilidade', a.win_probability,
                    'valor_cents', a.value_cents,
+                   'ad_id', a.source_metadata->>'ad_id',
+                   'ad_titulo', a.source_metadata->>'ad_title',
                    'responsavel_id', a.owner_user_id,
                    'ultimo_contato', a.last_activity_at,
                    'dias_sem_contato', case when a.last_activity_at is null then null else floor(extract(epoch from (now() - a.last_activity_at)) / 86400) end,
