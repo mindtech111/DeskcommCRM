@@ -98,11 +98,15 @@ begin
   -- Mesma guarda da fn_painel_rastreio (0692): definer para não pagar a RLS
   -- linha a linha num agregado (medido: 52 s sob RLS num banco Micro), mas só
   -- para manager+ da própria organização (ou admin de plataforma) com MFA provado.
+  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
+  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
   if p_org is null
-     or not public.fn_session_mfa_proven()
      or not (
-       public.fn_is_platform_admin()
-       or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       coalesce(auth.role(), '') = 'service_role'
+       or (public.fn_session_mfa_proven() and (
+         public.fn_is_platform_admin()
+         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       ))
      )
   then
     return jsonb_build_object('erro', 'sem_permissao');
@@ -280,6 +284,10 @@ begin
                    'ad_titulo', a.source_metadata->>'ad_title',
                    'responsavel_id', a.owner_user_id,
                    'ultimo_contato', a.last_activity_at,
+                   'ultima_entrada', (select max(cv.last_inbound_at) from public.conversations cv
+                                        where cv.organization_id = p_org and cv.contact_id = a.contact_id),
+                   'ultima_saida', (select max(cv.last_outbound_at) from public.conversations cv
+                                      where cv.organization_id = p_org and cv.contact_id = a.contact_id),
                    'dias_sem_contato', case when a.last_activity_at is null then null else floor(extract(epoch from (now() - a.last_activity_at)) / 86400) end,
                    'proxima_tarefa', (select jsonb_build_object('titulo', t.title, 'quando', t.due_date) from public.crm_tasks t
                                         where t.lead_id = a.id and coalesce(t.status, '') not in ('done', 'completed', 'cancelled', 'concluida')

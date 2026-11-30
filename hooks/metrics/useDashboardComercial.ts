@@ -10,7 +10,19 @@ import type { CampanhaDoDashboard } from "@/lib/metrics/campanhas-do-dashboard";
 import type { FiltroComercial, Oportunidade, RespostaComercial } from "./usePainelComercial";
 
 export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"> {
-  prioridades: Array<Oportunidade & { interesse: string | null }>;
+  prioridades: Array<Oportunidade & { interesse: string | null; nota: "quente" | "morno" | "frio"; motivos: string[] }>;
+  /** Null = leitura da equipe falhou (o resto do dashboard segue). */
+  equipe: Array<{
+    user_id: string;
+    nome: string | null;
+    leads: number;
+    agendamentos: number;
+    vendas: number;
+    conversao: number | null;
+    resposta_p50_segundos: number | null;
+    amostra_resposta: number;
+    mensagens: number;
+  }> | null;
   campanhas: CampanhaDoDashboard[];
   meta_ads: {
     conectado: boolean;
@@ -31,6 +43,15 @@ export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"
     ciclo_medio_dias: number | null;
     meta_mensal_cents: number | null;
     vendas_mes: { quantidade: number; valor_cents: number };
+    /** Pendências de agora (não dependem do período, exceto vendas sem valor). */
+    pendencias?: {
+      sem_responsavel: number;
+      vendas_sem_valor: number;
+      sem_resposta: number;
+      sem_resposta_24h: number;
+      tarefas_vencidas: number;
+      tarefas_hoje: number;
+    };
   };
 }
 

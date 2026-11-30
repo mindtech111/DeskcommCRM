@@ -35,11 +35,15 @@ declare
   v_mes_ini timestamptz;
   v_extra jsonb;
 begin
+  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
+  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
   if p_org is null
-     or not public.fn_session_mfa_proven()
      or not (
-       public.fn_is_platform_admin()
-       or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       coalesce(auth.role(), '') = 'service_role'
+       or (public.fn_session_mfa_proven() and (
+         public.fn_is_platform_admin()
+         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       ))
      )
   then
     return jsonb_build_object('erro', 'sem_permissao');
@@ -62,6 +66,27 @@ begin
          and l.status = 'won' and l.closed_at >= p_inicio and l.closed_at < p_fim
          and l.closed_at >= l.created_at),
     'meta_mensal_cents', (select m.valor_cents_mes from public.painel_metas m where m.organization_id = p_org),
+    -- "Fazer agora": pendências de hoje, independentes do período escolhido.
+    'pendencias', jsonb_build_object(
+      'sem_responsavel', (select count(*) from public.crm_leads l
+         where l.organization_id = p_org and l.pipeline_id = v_pipeline and l.status = 'open' and l.owner_user_id is null),
+      'vendas_sem_valor', (select count(*) from public.crm_leads l
+         where l.organization_id = p_org and l.pipeline_id = v_pipeline and l.status = 'won'
+           and l.closed_at >= p_inicio and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0),
+      'sem_resposta', (select count(*) from public.conversations cv
+         where cv.organization_id = p_org and cv.status in ('open', 'claimed') and not coalesce(cv.is_group, false)
+           and cv.last_inbound_at > coalesce(cv.last_outbound_at, '-infinity'::timestamptz)),
+      'sem_resposta_24h', (select count(*) from public.conversations cv
+         where cv.organization_id = p_org and cv.status in ('open', 'claimed') and not coalesce(cv.is_group, false)
+           and cv.last_inbound_at > coalesce(cv.last_outbound_at, '-infinity'::timestamptz)
+           and cv.last_inbound_at < now() - interval '24 hours'),
+      'tarefas_vencidas', (select count(*) from public.crm_tasks t
+         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
+           and t.due_date < now()),
+      'tarefas_hoje', (select count(*) from public.crm_tasks t
+         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
+           and t.due_date >= now()
+           and t.due_date < (date_trunc('day', now() at time zone 'America/Sao_Paulo') + interval '1 day') at time zone 'America/Sao_Paulo')),
     'vendas_mes', (
       select jsonb_build_object('quantidade', count(*), 'valor_cents', coalesce(sum(l.value_cents), 0))
         from public.crm_leads l

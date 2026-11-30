@@ -257,12 +257,6 @@ function AvatarDoContato({ nome, contatoId, temFoto }: { nome: string; contatoId
   );
 }
 
-function Chance({ p }: { p: number | null }) {
-  if (p == null) return <span className="text-text-subtle">—</span>;
-  const variant = p >= 60 ? "success" : p >= 35 ? "warning" : "neutral";
-  return <Badge variant={variant}>{p}%</Badge>;
-}
-
 /* ── tela ──────────────────────────────────────────────────────────────── */
 
 export function DashboardComercial() {
@@ -406,6 +400,8 @@ export function DashboardComercial() {
         </div>
       ) : (
         <>
+          <FazerAgora r={r} />
+
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
             <CardKpi
               rotulo="Leads recebidos"
@@ -480,17 +476,6 @@ export function DashboardComercial() {
             />
           </div>
 
-          {r.kpis.abertos_sem_responsavel > 0 || r.kpis.abertos_com_valor < r.kpis.abertos ? (
-            <p className="text-xs text-warning-fg">
-              <strong className="font-semibold">Qualidade do dado:</strong>{" "}
-              {INT.format(r.kpis.abertos_sem_responsavel)} de {INT.format(r.kpis.abertos)} oportunidades abertas sem
-              responsável e {INT.format(r.kpis.abertos - r.kpis.abertos_com_valor)} sem valor; pipeline e previsão ficam
-              incompletos.{" "}
-              <Link href={`/app/pipelines/${r.pipeline.id}`} className="font-medium underline underline-offset-2">
-                Abrir o funil
-              </Link>
-            </p>
-          ) : null}
 
           <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <Cartao
@@ -706,7 +691,7 @@ export function DashboardComercial() {
                     <th className={TH}>Lead</th>
                     <th className={TH}>Interesse</th>
                     <th className={`${TH} text-right`}>Valor</th>
-                    <th className={TH}>Chance</th>
+                    <th className={TH}>Nota</th>
                     <th className={TH}>Próxima ação</th>
                   </tr>
                 </thead>
@@ -724,7 +709,9 @@ export function DashboardComercial() {
                               <span className="block truncate text-text" title={nome}>
                                 {nome}
                               </span>
-                              <span className="block truncate text-[11px] text-text-subtle">{o.etapa ?? "—"}</span>
+                              <span className="block truncate text-[11px] text-text-subtle" title={o.motivos.join(" · ")}>
+                                {o.motivos.slice(0, 2).join(" · ") || (o.etapa ?? "—")}
+                              </span>
                             </span>
                           </span>
                         </td>
@@ -733,7 +720,12 @@ export function DashboardComercial() {
                         </td>
                         <td className={`${TD} text-right tabular-nums`}>{o.valor_cents ? reais(o.valor_cents) : "—"}</td>
                         <td className={TD}>
-                          <Chance p={o.probabilidade} />
+                          <span className="flex flex-col items-start gap-0.5" title={`Por quê: ${o.motivos.join(" · ")}`}>
+                            <NotaBadge nota={o.nota} />
+                            <span className="text-[11px] tabular-nums text-text-subtle">
+                              {o.probabilidade != null ? `${o.probabilidade}% etapa` : ""}
+                            </span>
+                          </span>
                         </td>
                         <td className={TD}>
                           <span className="flex min-w-0 items-start gap-1.5">
@@ -755,6 +747,8 @@ export function DashboardComercial() {
               </table>
             </Cartao>
           </div>
+
+          <PorAtendente equipe={r.equipe} />
 
           <div className="grid grid-cols-2 divide-border overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-3 md:divide-x xl:grid-cols-6">
             {[
@@ -803,5 +797,110 @@ export function DashboardComercial() {
         </>
       )}
     </>
+  );
+}
+
+/* ── Fazer agora, nota e equipe ────────────────────────────────────────── */
+
+function FazerAgora({ r }: { r: RespostaDashboard }) {
+  const p = r.extra.pendencias;
+  if (!p) return null;
+  const itens = [
+    { n: p.sem_resposta, rotulo: "conversas esperando nossa resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : null, href: "/app/inbox" },
+    { n: p.sem_responsavel, rotulo: "oportunidades abertas sem responsável", extra: null, href: `/app/pipelines/${r.pipeline.id}` },
+    { n: p.tarefas_vencidas, rotulo: "tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : null, href: "/app/tasks" },
+    { n: p.vendas_sem_valor, rotulo: "vendas do período sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}` },
+  ].filter((i) => i.n > 0);
+  if (itens.length === 0) return null;
+  return (
+    <section className="rounded-lg border border-warning-fg/30 bg-surface px-4 py-3">
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text">Fazer agora</h2>
+      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {itens.map((i) => (
+          <li key={i.rotulo}>
+            <Link
+              href={i.href}
+              className="group flex h-full items-baseline gap-2 rounded-md border border-border px-3 py-2 transition-colors hover:border-border-strong hover:bg-surface-elevated"
+            >
+              <span className="text-lg font-semibold tabular-nums text-text">{INT.format(i.n)}</span>
+              <span className="min-w-0 text-xs leading-snug text-text-muted">
+                {i.rotulo}
+                {i.extra ? <span className="block text-[11px] text-text-subtle">{i.extra}</span> : null}
+              </span>
+              <span className="ml-auto text-text-subtle group-hover:text-text" aria-hidden>
+                →
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function NotaBadge({ nota }: { nota: "quente" | "morno" | "frio" }) {
+  const v = nota === "quente" ? "success" : nota === "morno" ? "warning" : "neutral";
+  const t = nota === "quente" ? "Quente" : nota === "morno" ? "Morno" : "Frio";
+  return <Badge variant={v}>{t}</Badge>;
+}
+
+function tempo(seg: number | null): string {
+  if (seg == null) return "—";
+  if (seg < 60) return `${Math.round(seg)}s`;
+  if (seg < 3600) return `${Math.round(seg / 60)} min`;
+  if (seg < 86400) return `${(seg / 3600).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
+  return `${(seg / 86400).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} d`;
+}
+
+function PorAtendente({ equipe }: { equipe: RespostaDashboard["equipe"] }) {
+  return (
+    <Cartao
+      titulo="Desempenho por atendente"
+      info="Leads: recebidos no período como responsável. Conversão: vendas ÷ leads. Tempo de resposta: mediana entre a primeira mensagem do cliente numa conversa nova e a primeira resposta humana."
+    >
+      {equipe == null ? (
+        <p className="px-4 py-3 text-sm text-text-muted">Não consegui ler a equipe agora.</p>
+      ) : equipe.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-text-muted">Sem atividade de atendentes no período.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[36rem] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left">
+                <th className={TH}>Atendente</th>
+                <th className={`${TH} text-right`}>Leads</th>
+                <th className={`${TH} text-right`}>Agend.</th>
+                <th className={`${TH} text-right`}>Vendas</th>
+                <th className={`${TH} text-right`}>Conversão</th>
+                <th className={`${TH} text-right`}>Tempo de resposta</th>
+                <th className={`${TH} text-right`}>Mensagens</th>
+              </tr>
+            </thead>
+            <tbody>
+              {equipe.map((p) => (
+                <tr key={p.user_id} className="border-b border-border/60 last:border-0">
+                  <td className={TD}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AvatarDoContato nome={p.nome ?? "?"} />
+                      <span className="truncate text-text">{p.nome ?? "Sem nome"}</span>
+                    </span>
+                  </td>
+                  <td className={`${TD} text-right tabular-nums`}>{INT.format(p.leads)}</td>
+                  <td className={`${TD} text-right tabular-nums`}>{INT.format(p.agendamentos)}</td>
+                  <td className={`${TD} text-right tabular-nums`}>{INT.format(p.vendas)}</td>
+                  <td className={`${TD} text-right tabular-nums`}>
+                    {p.conversao == null ? "—" : `${(p.conversao * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
+                  </td>
+                  <td className={`${TD} text-right tabular-nums`} title={`${p.amostra_resposta} conversas medidas`}>
+                    {tempo(p.resposta_p50_segundos)}
+                  </td>
+                  <td className={`${TD} text-right tabular-nums`}>{INT.format(p.mensagens)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Cartao>
   );
 }

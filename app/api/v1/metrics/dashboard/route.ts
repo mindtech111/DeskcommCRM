@@ -30,6 +30,8 @@ import { lerCredencialDeLeitura } from "@/lib/plataformas-de-anuncio/credenciais
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
+import { comercialSchema } from "@/lib/metrics/painel-comercial";
+import { notaDoLead } from "@/lib/metrics/nota-do-lead";
 
 export const dynamic = "force-dynamic";
 
@@ -149,7 +151,24 @@ export async function GET(req: NextRequest): Promise<Response> {
     falha: e instanceof Error ? e.message : "falha",
   }));
 
-  const [nomes, meta] = await Promise.all([nomesDosAtendentes(ids), leituraMeta]);
+  // Desempenho por atendente: fn_painel_comercial (0693, invoker), mesma janela.
+  const leituraEquipe = (async () => {
+    const { data: eq, error: eqErr } = await supabase.rpc("fn_painel_comercial", {
+      p_org: authz.org.orgId,
+      p_inicio: inicio,
+      p_fim: fim,
+    });
+    if (eqErr) {
+      logger.warn("[metrics.dashboard] equipe indisponível", { requestId, message: eqErr.message });
+      return null;
+    }
+    const parsed = comercialSchema.safeParse(eq);
+    return parsed.success ? parsed.data.equipe.pessoas : null;
+  })().catch(() => null);
+
+  const [meta, pessoas] = await Promise.all([leituraMeta, leituraEquipe]);
+  const idsEquipe = (pessoas ?? []).map((p) => p.user_id);
+  const nomes = await nomesDosAtendentes([...new Set([...ids, ...idsEquipe])]);
   const gastos = "gastos" in meta ? (meta.gastos ?? null) : null;
   const campanhaDoAnuncio = new Map((gastos ?? []).filter((g) => g.ad_id).map((g) => [g.ad_id as string, g.campaign_name ?? null]));
   const campanhas = montarCampanhas(
@@ -172,7 +191,24 @@ export async function GET(req: NextRequest): Promise<Response> {
         dias_medidos: diasEntre(inicioDia, fimDia < hoje ? fimDia : hoje),
         lido_em: gastos ? new Date().toISOString() : null,
       },
-      prioridades: prioridades.map((p) => ({
+      equipe:
+        pessoas === null
+          ? null
+          : pessoas
+              .map((p) => ({
+                user_id: p.user_id,
+                nome: nomes.get(p.user_id) ?? null,
+                leads: p.leads_recebidos,
+                agendamentos: p.agendamentos,
+                vendas: p.vendas,
+                conversao: p.leads_recebidos > 0 ? p.vendas / p.leads_recebidos : null,
+                resposta_p50_segundos: p.p50_segundos,
+                amostra_resposta: p.amostra_resposta,
+                mensagens: p.mensagens_enviadas,
+              }))
+              .filter((p) => p.leads + p.mensagens + p.vendas > 0)
+              .sort((a, b) => b.vendas - a.vendas || b.leads - a.leads),
+      prioridades: prioridades.map((p) => comNota({
         ...p,
         responsavel: p.responsavel_id ? (nomes.get(p.responsavel_id) ?? null) : null,
         interesse:
@@ -206,4 +242,19 @@ function diaEmSaoPaulo(ms: number): string {
 function diasEntre(de: string, ate: string): number {
   const d = (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86_400_000 + 1;
   return Number.isFinite(d) && d >= 1 ? Math.round(d) : 1;
+}
+
+/** Acrescenta a nota (quente/morno/frio) e os motivos a uma oportunidade. */
+function comNota<T extends Record<string, unknown>>(p: T): T & { nota: string; motivos: string[] } {
+  const str = (v: unknown) => (typeof v === "string" ? v : null);
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  const r = notaDoLead({
+    ultima_entrada: str(p.ultima_entrada),
+    ultima_saida: str(p.ultima_saida),
+    probabilidade: num(p.probabilidade),
+    interesse: str(p.interesse),
+    dias_sem_contato: num(p.dias_sem_contato),
+    etapa: str(p.etapa),
+  });
+  return { ...p, nota: r.nota, motivos: r.motivos };
 }
