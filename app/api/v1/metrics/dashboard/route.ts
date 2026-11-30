@@ -151,6 +151,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     falha: e instanceof Error ? e.message : "falha",
   }));
 
+  let semDonoNoPeriodo = 0;
   // Desempenho por atendente: fn_painel_comercial (0693, invoker), mesma janela.
   const leituraEquipe = (async () => {
     const { data: eq, error: eqErr } = await supabase.rpc("fn_painel_comercial", {
@@ -163,7 +164,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       return null;
     }
     const parsed = comercialSchema.safeParse(eq);
-    return parsed.success ? parsed.data.equipe.pessoas : null;
+    if (!parsed.success) return null;
+    semDonoNoPeriodo = parsed.data.equipe.sem_responsavel.leads_recebidos;
+    return parsed.data.equipe.pessoas;
   })().catch(() => null);
 
   const [meta, pessoas] = await Promise.all([leituraMeta, leituraEquipe]);
@@ -191,6 +194,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         dias_medidos: diasEntre(inicioDia, fimDia < hoje ? fimDia : hoje),
         lido_em: gastos ? new Date().toISOString() : null,
       },
+      equipe_leads_sem_responsavel: semDonoNoPeriodo,
       equipe:
         pessoas === null
           ? null

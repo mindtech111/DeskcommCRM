@@ -11,6 +11,7 @@ import type { FiltroComercial, Oportunidade, RespostaComercial } from "./usePain
 
 export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"> {
   prioridades: Array<Oportunidade & { interesse: string | null; nota: "quente" | "morno" | "frio"; motivos: string[] }>;
+  equipe_leads_sem_responsavel?: number;
   /** Null = leitura da equipe falhou (o resto do dashboard segue). */
   equipe: Array<{
     user_id: string;

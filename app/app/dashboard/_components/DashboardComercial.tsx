@@ -748,7 +748,7 @@ export function DashboardComercial() {
             </Cartao>
           </div>
 
-          <PorAtendente equipe={r.equipe} />
+          <PorAtendente equipe={r.equipe} semDono={r.equipe_leads_sem_responsavel ?? 0} />
 
           <div className="grid grid-cols-2 divide-border overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-3 md:divide-x xl:grid-cols-6">
             {[
@@ -852,10 +852,17 @@ function tempo(seg: number | null): string {
   return `${(seg / 86400).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} d`;
 }
 
-function PorAtendente({ equipe }: { equipe: RespostaDashboard["equipe"] }) {
+function PorAtendente({ equipe, semDono }: { equipe: RespostaDashboard["equipe"]; semDono: number }) {
   return (
     <Cartao
       titulo="Desempenho por atendente"
+      rodape={
+        semDono > 0 ? (
+          <span className="text-warning-fg">
+            {INT.format(semDono)} leads do período estão sem responsável e não entram na conta de ninguém.
+          </span>
+        ) : undefined
+      }
       info="Leads: recebidos no período como responsável. Conversão: vendas ÷ leads. Tempo de resposta: mediana entre a primeira mensagem do cliente numa conversa nova e a primeira resposta humana."
     >
       {equipe == null ? (

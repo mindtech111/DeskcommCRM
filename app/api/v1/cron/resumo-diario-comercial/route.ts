@@ -2,7 +2,7 @@
  * resumo-diario-comercial — e-mail das 8h (São Paulo) para a gestão comercial.
  *
  * Conteúdo (versão inicial): leads novos de ONTEM por canal, conversas
- * esperando nossa resposta (com os nomes, até 15), tarefas vencidas e
+ * esperando nossa resposta (os 15 mais recentes primeiro), tarefas vencidas e
  * oportunidades sem responsável. A conta é a mesma do dashboard
  * (`fn_dashboard_comercial`, que aceita service_role sem sessão).
  *
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .in("status", ["open", "claimed"])
         .eq("is_group", false)
         .not("last_inbound_at", "is", null)
-        .order("last_inbound_at", { ascending: true })
+        .order("last_inbound_at", { ascending: false })
         .limit(500);
       const agora = Date.now();
       const esperando = ((convs ?? []) as unknown as Array<{
