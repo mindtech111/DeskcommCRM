@@ -17,9 +17,11 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { sendEmail } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { idsDeOrgsParadas } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -73,10 +75,13 @@ export async function POST(req: NextRequest): Promise<Response> {
   const ontem = menosUmDia(hoje);
   const resultados: Array<{ org: string; enviado: boolean; motivo?: string }> = [];
 
+  // Organização parada (suspensa, cancelada) não recebe resumo.
+  const paradas = new Set(await idsDeOrgsParadas(admin));
   for (const linha of (linhas ?? []) as Array<{ organization_id: string; resumo_diario_emails: string[] | null }>) {
     const para = (linha.resumo_diario_emails ?? []).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
     if (para.length === 0) continue;
     const org = linha.organization_id;
+    if (paradas.has(org)) continue;
     try {
       const { data, error: rpcErr } = await admin.rpc("fn_dashboard_comercial", {
         p_org: org,
@@ -111,7 +116,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       }>)
         .filter((c) => !c.last_outbound_at || Date.parse(c.last_inbound_at) > Date.parse(c.last_outbound_at))
         .map((c) => ({
-          nome: c.contacts?.display_name || c.contacts?.name || "Contato sem nome",
+          nome: nomeDoContato(c.contacts) ?? "Contato sem nome",
           horas: Math.max(0, Math.round((agora - Date.parse(c.last_inbound_at)) / 3_600_000)),
         }));
 
