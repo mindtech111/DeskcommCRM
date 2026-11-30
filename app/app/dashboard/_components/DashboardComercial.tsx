@@ -27,6 +27,7 @@ import {
   CurrencyCircleDollar,
   Funnel,
   Info,
+  Megaphone,
   ShoppingBag,
   UserCheck,
   UsersThree,
@@ -79,7 +80,7 @@ const corDoCanal = (c: string) => CORES_CANAL[c] ?? "#b4b7bd";
 
 /* ── peças ─────────────────────────────────────────────────────────────── */
 
-function Variacao({ atual, anterior }: { atual: number | null; anterior: number | null }) {
+function Variacao({ atual, anterior, neutro = false }: { atual: number | null; anterior: number | null; neutro?: boolean }) {
   if (atual == null || anterior == null) return null;
   if (anterior === 0) {
     return atual > 0 ? <span className="text-xs font-medium text-text-subtle">novo</span> : null;
@@ -90,7 +91,7 @@ function Variacao({ atual, anterior }: { atual: number | null; anterior: number 
   return (
     <span
       className={`inline-flex items-center gap-0.5 whitespace-nowrap text-xs font-medium tabular-nums ${
-        sobe ? "text-success-fg" : "text-error-fg"
+        neutro ? "text-text-muted" : sobe ? "text-success-fg" : "text-error-fg"
       }`}
     >
       <Icone size={11} weight="bold" />
@@ -108,7 +109,14 @@ function CardKpi({
   anteriorTexto,
   rotuloAnterior,
   comparar,
+  rodape,
+  dica,
+  neutro,
 }: {
+  rodape?: React.ReactNode;
+  dica?: string;
+  /** Variação sem juízo de bom/ruim (ex.: gasto): cinza em vez de verde/vermelho. */
+  neutro?: boolean;
   rotulo: string;
   valor: string;
   icone: React.ComponentType<{ size?: number; weight?: "regular" | "bold" }>;
@@ -121,7 +129,7 @@ function CardKpi({
   return (
     <div className="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="truncate pt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-muted" title={rotulo}>
+        <p className="truncate pt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-muted" title={dica ?? rotulo}>
           {rotulo}
         </p>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border bg-surface-elevated text-text-muted">
@@ -132,8 +140,9 @@ function CardKpi({
         <p className="whitespace-nowrap text-[1.75rem] font-semibold leading-none tabular-nums tracking-tight text-text">
           {valor}
         </p>
-        {comparar ? <Variacao atual={atual} anterior={anterior} /> : null}
+        {comparar ? <Variacao atual={atual} anterior={anterior} neutro={neutro} /> : null}
       </div>
+      {rodape ? <p className="mt-2 truncate text-xs text-text-muted">{rodape}</p> : null}
       {comparar ? (
         <p className="mt-3 truncate text-xs text-text-subtle" title={`${rotuloAnterior} | ${anteriorTexto}`}>
           vs {rotuloAnterior} <span className="text-border-strong">|</span> {anteriorTexto}
@@ -390,14 +399,14 @@ export function DashboardComercial() {
           </Button>
         </div>
       ) : isLoading || !r ? (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-          {Array.from({ length: 5 }).map((_, i) => (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="ds-esqueleto h-32 rounded-lg" />
           ))}
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
             <CardKpi
               rotulo="Leads recebidos"
               valor={INT.format(r.kpis.leads)}
@@ -437,6 +446,27 @@ export function DashboardComercial() {
               anteriorTexto={INT.format(r.anterior.kpis.vendas)}
               rotuloAnterior={rotuloAnterior}
               comparar={comparar}
+            />
+            <CardKpi
+              rotulo="Investimento em tráfego"
+              dica="Gasto na Meta Ads no período (lido da conta de anúncios). Outros canais pagos ainda não estão ligados."
+              valor={r.meta_ads.investido_cents == null ? "—" : reais(r.meta_ads.investido_cents)}
+              icone={Megaphone}
+              atual={r.meta_ads.investido_cents}
+              anterior={r.meta_ads.investido_anterior_cents}
+              anteriorTexto={r.meta_ads.investido_anterior_cents == null ? "—" : reais(r.meta_ads.investido_anterior_cents)}
+              rotuloAnterior={rotuloAnterior}
+              comparar={comparar}
+              neutro
+              rodape={
+                r.meta_ads.investido_cents == null
+                  ? r.meta_ads.conectado
+                    ? "Meta indisponível agora"
+                    : "Meta Ads não conectada"
+                  : `${reais(r.meta_ads.investido_cents / Math.max(1, r.meta_ads.dias_medidos))}/dia · ${reais(
+                      (r.meta_ads.investido_cents / Math.max(1, r.meta_ads.dias_medidos)) * 7,
+                    )}/semana`
+              }
             />
             <CardKpi
               rotulo="Faturamento"

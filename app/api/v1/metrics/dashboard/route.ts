@@ -127,12 +127,23 @@ export async function GET(req: NextRequest): Promise<Response> {
     if (!credencial.ok) return { conectado: false as const, falha: credencial.motivo };
     const conta = credencial.credencial.contaPadrao;
     if (!conta) return { conectado: true as const, falha: "sem_conta_padrao" };
-    const gasto = await lerGastoComCache(authz.org.orgId, credencial.credencial.accessToken, conta, inicioDia, fimDia);
+    const token = credencial.credencial.accessToken;
+    // Período anterior com a MESMA janela que os outros cards comparam (a da 0695).
+    const ant = resposta.anterior as { inicio?: string; fim?: string } | undefined;
+    const antDe = ant?.inicio ? diaEmSaoPaulo(Date.parse(ant.inicio)) : null;
+    const antAte = ant?.fim ? diaEmSaoPaulo(Date.parse(ant.fim) - 1000) : null;
+    const [gasto, gastoAnterior] = await Promise.all([
+      lerGastoComCache(authz.org.orgId, token, conta, inicioDia, fimDia),
+      antDe && antAte && antAte >= antDe
+        ? lerGastoComCache(authz.org.orgId, token, conta, antDe, antAte)
+        : Promise.resolve(null),
+    ]);
     if (!gasto.ok) {
       logger.warn("[metrics.dashboard] gasto da Meta indisponível", { requestId, falha: gasto.falha });
       return { conectado: true as const, falha: gasto.falha };
     }
-    return { conectado: true as const, falha: null, conta, gastos: gasto.dados };
+    const anteriorCents = gastoAnterior?.ok ? somaGastoCents(gastoAnterior.dados) : null;
+    return { conectado: true as const, falha: null, conta, gastos: gasto.dados, anteriorCents };
   })().catch((e: unknown) => ({
     conectado: true as const,
     falha: e instanceof Error ? e.message : "falha",
@@ -155,7 +166,10 @@ export async function GET(req: NextRequest): Promise<Response> {
       meta_ads: {
         conectado: meta.conectado,
         falha: meta.falha,
-        investido_cents: gastos ? campanhas.reduce((s, c) => s + (c.investido_cents ?? 0), 0) : null,
+        investido_cents: gastos ? somaGastoCents(gastos) : null,
+        investido_anterior_cents: "anteriorCents" in meta ? (meta.anteriorCents ?? null) : null,
+        // Dias corridos medidos (até hoje), base da média por dia/semana.
+        dias_medidos: diasEntre(inicioDia, fimDia < hoje ? fimDia : hoje),
         lido_em: gastos ? new Date().toISOString() : null,
       },
       prioridades: prioridades.map((p) => ({
@@ -173,4 +187,23 @@ export async function GET(req: NextRequest): Promise<Response> {
     },
     { requestId },
   );
+}
+
+/** Soma do gasto (em centavos) de todas as linhas lidas da Meta. */
+function somaGastoCents(linhas: Array<{ spend?: string | number | null }>): number {
+  return linhas.reduce((t, g) => {
+    const c = Math.round(Number(g.spend ?? 0) * 100);
+    return t + (Number.isFinite(c) ? c : 0);
+  }, 0);
+}
+
+/** Dia civil de São Paulo (YYYY-MM-DD) de um instante em ms. */
+function diaEmSaoPaulo(ms: number): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(ms));
+}
+
+/** Dias corridos entre duas datas YYYY-MM-DD, inclusive (mínimo 1). */
+function diasEntre(de: string, ate: string): number {
+  const d = (Date.parse(`${ate}T00:00:00Z`) - Date.parse(`${de}T00:00:00Z`)) / 86_400_000 + 1;
+  return Number.isFinite(d) && d >= 1 ? Math.round(d) : 1;
 }

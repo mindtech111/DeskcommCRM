@@ -16,6 +16,8 @@ export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"
     conectado: boolean;
     falha: string | null;
     investido_cents: number | null;
+    investido_anterior_cents: number | null;
+    dias_medidos: number;
     lido_em: string | null;
   };
   anterior: {
