@@ -448,8 +448,8 @@ export function DashboardComercial() {
               comparar={comparar}
             />
             <CardKpi
-              rotulo="Investimento em tráfego"
-              dica="Gasto na Meta Ads no período (lido da conta de anúncios). Outros canais pagos ainda não estão ligados."
+              rotulo="Investimento"
+              dica="Investimento em tráfego: gasto na Meta Ads no período (lido da conta de anúncios). Outros canais pagos ainda não estão ligados."
               valor={r.meta_ads.investido_cents == null ? "—" : reais(r.meta_ads.investido_cents)}
               icone={Megaphone}
               atual={r.meta_ads.investido_cents}
