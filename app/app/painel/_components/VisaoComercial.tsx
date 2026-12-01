@@ -14,6 +14,7 @@
  * Layout: cards de mesma altura e borda, número nunca quebra nem corta,
  * tabelas sem rolagem lateral na largura comum de notebook (1280–1440px).
  */
+import { useT } from "@/hooks/i18n/useT";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -129,6 +130,7 @@ const TH = "px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-text-
 const TD = "px-4 py-2";
 
 function Funil({ etapas }: { etapas: EtapaDoFunil[] }) {
+  const t = useT();
   const topo = etapas[0]?.chegaram ?? 0;
   return (
     <table className="w-full table-fixed text-sm">
@@ -143,13 +145,13 @@ function Funil({ etapas }: { etapas: EtapaDoFunil[] }) {
       <thead>
         <tr className="border-y border-border text-left">
           <th className={TH}>Etapa</th>
-          <th className={`${TH} px-0`} aria-label="Proporção" />
+          <th className={`${TH} px-0`} aria-label={t("Proporção")} />
           <th className={`${TH} px-2 text-right`}>Leads</th>
           <th className={`${TH} px-2 text-right`}>%</th>
-          <th className={`${TH} px-2 text-right`} title="Quantos passaram da etapa anterior para esta">
+          <th className={`${TH} px-2 text-right`} title={t("Quantos passaram da etapa anterior para esta")}>
             Passagem
           </th>
-          <th className={`${TH} pl-2 text-right`} title="Leads nesta etapa agora, de qualquer data">
+          <th className={`${TH} pl-2 text-right`} title={t("Leads nesta etapa agora, de qualquer data")}>
             Hoje
           </th>
         </tr>
@@ -194,6 +196,7 @@ function TabelaCanais({
   rotulo: string;
   mostrarParticipacao?: boolean;
 }) {
+  const t = useT();
   const total = linhas.reduce(
     (s, l) => ({
       leads: s.leads + l.leads,
@@ -204,7 +207,7 @@ function TabelaCanais({
     { leads: 0, agend: 0, vendas: 0, valor: 0 },
   );
   const temValor = total.valor > 0;
-  if (linhas.length === 0) return <p className="px-4 text-sm text-text-muted">Nenhum lead no período.</p>;
+  if (linhas.length === 0) return <p className="px-4 text-sm text-text-muted">{t("Nenhum lead no período.")}</p>;
   return (
     <table className="w-full table-fixed text-sm">
       <colgroup>
@@ -273,7 +276,8 @@ function Chance({ p }: { p: number | null }) {
 }
 
 function Prioridades({ linhas }: { linhas: Oportunidade[] }) {
-  if (linhas.length === 0) return <p className="px-4 text-sm text-text-muted">Nenhuma oportunidade aberta.</p>;
+  const t = useT();
+  if (linhas.length === 0) return <p className="px-4 text-sm text-text-muted">{t("Nenhuma oportunidade aberta.")}</p>;
   return (
     <table className="w-full table-fixed text-sm">
       <colgroup>
@@ -287,7 +291,7 @@ function Prioridades({ linhas }: { linhas: Oportunidade[] }) {
           <th className={TH}>Lead · etapa</th>
           <th className={`${TH} px-2 text-right`}>Valor</th>
           <th className={`${TH} px-2`}>Chance</th>
-          <th className={`${TH} pl-2`}>Próxima ação · responsável</th>
+          <th className={`${TH} pl-2`}>{t("Próxima ação · responsável")}</th>
         </tr>
       </thead>
       <tbody>
@@ -314,7 +318,7 @@ function Prioridades({ linhas }: { linhas: Oportunidade[] }) {
                 <p className={`truncate text-xs ${parado ? "text-error-fg" : "text-text"}`} title={acao}>
                   {acao}
                 </p>
-                <p className="truncate text-xs text-text-subtle">{o.responsavel ?? "Sem responsável"}</p>
+                <p className="truncate text-xs text-text-subtle">{o.responsavel ?? t("Sem responsável")}</p>
               </td>
             </tr>
           );
@@ -327,11 +331,12 @@ function Prioridades({ linhas }: { linhas: Oportunidade[] }) {
 /* ── tela ──────────────────────────────────────────────────────────────── */
 
 export function VisaoComercial() {
+  const t = useT();
   const [atalho, setAtalho] = useState<Atalho>("mes");
   const [livre, setLivre] = useState(() => janelaDoAtalho("30d"));
-  const [pipeline, setPipeline] = useState<string | null>(null);
+  const [funil, setFunil] = useState<string | null>(null);
   const janela = atalho === "livre" ? livre : janelaDoAtalho(atalho);
-  const { data, isLoading, isError, refetch, isFetching } = usePainelComercial({ ...janela, pipeline });
+  const { data, isLoading, isError, refetch, isFetching } = usePainelComercial({ ...janela, pipeline: funil });
   const r = data?.data;
 
   const ticket = useMemo(
@@ -351,7 +356,7 @@ export function VisaoComercial() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight text-text">Visão comercial</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-text">{t("Visão comercial")}</h2>
           <p className="text-xs text-text-muted">
             {r
               ? `${dataCurta(r.janela.inicio)} a ${dataCurta(r.janela.fim)} · funil ${r.pipeline.nome}`
@@ -362,11 +367,11 @@ export function VisaoComercial() {
         <div className="flex flex-wrap items-center gap-2">
           <select
             className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-text"
-            value={pipeline ?? ""}
-            onChange={(e) => setPipeline(e.target.value || null)}
+            value={funil ?? ""}
+            onChange={(e) => setFunil(e.target.value || null)}
             aria-label="Funil"
           >
-            <option value="">Funil padrão</option>
+            <option value="">{t("Funil padrão")}</option>
             {r?.pipelines.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.nome}
@@ -380,7 +385,7 @@ export function VisaoComercial() {
                 type="button"
                 onClick={() => setAtalho(k)}
                 aria-pressed={atalho === k}
-                className={`h-full rounded px-2.5 text-xs font-medium transition-colors ${
+                className={`h-full rounded-md px-2.5 text-xs font-medium transition-colors ${
                   atalho === k ? "bg-surface text-text shadow-xs" : "text-text-muted hover:text-text"
                 }`}
               >
@@ -396,7 +401,7 @@ export function VisaoComercial() {
                 value={livre.inicio}
                 max={livre.fim}
                 onChange={(e) => setLivre((v) => ({ ...v, inicio: e.target.value }))}
-                aria-label="Início"
+                aria-label={t("Início")}
               />
               a
               <input
@@ -414,7 +419,7 @@ export function VisaoComercial() {
 
       {isError ? (
         <div className="flex items-center gap-3 rounded-lg border border-border p-4 text-sm">
-          Não consegui carregar a visão comercial.
+          {t("Não consegui carregar a visão comercial.")}
           <Button size="sm" variant="secondary" onClick={() => void refetch()}>
             Tentar de novo
           </Button>
@@ -451,7 +456,7 @@ export function VisaoComercial() {
             <Kpi rotulo="Faturamento" valor={reais(r.kpis.faturamento_cents)} detalhe="vendido ≠ recebido" />
             <Kpi rotulo="Ticket médio" valor={ticket == null ? "—" : reais(ticket)} detalhe="vendas com valor" />
             <Kpi
-              rotulo="Pipeline aberto"
+              rotulo="Em aberto no funil"
               valor={reais(r.kpis.pipeline_aberto_cents)}
               detalhe={`${r.kpis.abertos_com_valor} de ${INT.format(r.kpis.abertos)} com valor`}
             />
@@ -462,9 +467,9 @@ export function VisaoComercial() {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warning-bg bg-warning-bg/60 px-3 py-2 text-xs text-warning-fg">
               <strong className="font-semibold">Qualidade do dado</strong>
               <span>
-                {INT.format(r.kpis.abertos_sem_responsavel)} de {INT.format(r.kpis.abertos)} oportunidades abertas sem
-                responsável · {INT.format(r.kpis.abertos - r.kpis.abertos_com_valor)} sem valor. Sem isso, pipeline,
-                previsão e comparativo por vendedor ficam incompletos.
+                {INT.format(r.kpis.abertos_sem_responsavel)} de {INT.format(r.kpis.abertos)}{" "}
+                {t("oportunidades abertas sem responsável ·")} {INT.format(r.kpis.abertos - r.kpis.abertos_com_valor)}{" "}
+                {t("sem valor. Sem isso, pipeline, previsão e comparativo por vendedor ficam incompletos.")}
               </span>
               <Link href={`/app/pipelines/${r.pipeline.id}`} className="font-medium underline underline-offset-2">
                 Abrir o funil
@@ -551,7 +556,7 @@ export function VisaoComercial() {
 
           <Bloco titulo="Perdas no período" sub={`${r.kpis.perdidos} oportunidades perdidas`}>
             {r.perdas.length === 0 ? (
-              <p className="text-sm text-text-muted">Nenhuma perda no período.</p>
+              <p className="text-sm text-text-muted">{t("Nenhuma perda no período.")}</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {r.perdas.map((p) => (
