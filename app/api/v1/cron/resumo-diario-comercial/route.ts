@@ -98,25 +98,18 @@ export async function POST(req: NextRequest): Promise<Response> {
       const leads = (r.kpis as { leads?: number } | undefined)?.leads ?? 0;
       const pend = ((r.extra as { pendencias?: Pendencias } | undefined)?.pendencias ?? null) as Pendencias | null;
 
-      // Quem está esperando: conversa aberta cuja última mensagem é do cliente.
-      const { data: convs } = await admin
-        .from("conversations")
-        .select("last_inbound_at, last_outbound_at, contacts:contact_id (display_name, name)")
-        .eq("organization_id", org)
-        .in("status", ["open", "claimed"])
-        .eq("is_group", false)
-        .not("last_inbound_at", "is", null)
-        .order("last_inbound_at", { ascending: false })
-        .limit(500);
+      // Quem está esperando: o mesmo critério do dashboard (0697), sem as
+      // conversas cuja última mensagem do cliente foi só despedida.
       const agora = Date.now();
-      const esperando = ((convs ?? []) as unknown as Array<{
+      const esperando = (((r.extra as { aguardando?: unknown[] } | undefined)?.aguardando ?? []) as Array<{
+        nome: string | null;
+        nome_exibicao: string | null;
         last_inbound_at: string;
-        last_outbound_at: string | null;
-        contacts: { display_name: string | null; name: string | null } | null;
+        despedida: boolean | null;
       }>)
-        .filter((c) => !c.last_outbound_at || Date.parse(c.last_inbound_at) > Date.parse(c.last_outbound_at))
+        .filter((c) => c.despedida !== true)
         .map((c) => ({
-          nome: nomeDoContato(c.contacts) ?? "Contato sem nome",
+          nome: nomeDoContato({ name: c.nome, display_name: c.nome_exibicao }) ?? "Contato sem nome",
           horas: Math.max(0, Math.round((agora - Date.parse(c.last_inbound_at)) / 3_600_000)),
         }));
 

@@ -32,6 +32,7 @@ import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { comercialSchema } from "@/lib/metrics/painel-comercial";
 import { notaDoLead } from "@/lib/metrics/nota-do-lead";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 export const dynamic = "force-dynamic";
 
@@ -180,9 +181,26 @@ export async function GET(req: NextRequest): Promise<Response> {
     gastos,
   );
 
+  // CPL: leads que chegaram por um anúncio da Meta (têm ad_id), no período.
+  const leadsDeAnuncio = ((resposta.por_anuncio_id as LinhaPorAnuncioId[] | undefined) ?? []).reduce(
+    (t, l) => t + (Number(l.leads) || 0),
+    0,
+  );
+  const extra = (resposta.extra ?? {}) as Record<string, unknown>;
+  const aguardando = ((extra.aguardando as LinhaAguardando[] | undefined) ?? []).map((a) => ({
+    conversation_id: a.conversation_id,
+    contact_id: a.contact_id,
+    nome: nomeDoContato({ name: a.nome, display_name: a.nome_exibicao }) ?? t("Contato sem nome"),
+    last_inbound_at: a.last_inbound_at,
+    despedida: a.despedida === true,
+    tipo: a.tipo,
+    previa: a.previa ?? "",
+  }));
+
   return ok(
     {
       ...resposta,
+      extra: { ...extra, aguardando },
       janela: { inicio: inicioDia, fim: fimDia, fuso: "America/Sao_Paulo" },
       campanhas,
       meta_ads: {
@@ -190,6 +208,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         falha: meta.falha,
         investido_cents: gastos ? somaGastoCents(gastos) : null,
         investido_anterior_cents: "anteriorCents" in meta ? (meta.anteriorCents ?? null) : null,
+        leads_de_anuncio: leadsDeAnuncio,
         // Dias corridos medidos (até hoje), base da média por dia/semana.
         dias_medidos: diasEntre(inicioDia, fimDia < hoje ? fimDia : hoje),
         lido_em: gastos ? new Date().toISOString() : null,
@@ -227,6 +246,18 @@ export async function GET(req: NextRequest): Promise<Response> {
     },
     { requestId },
   );
+}
+
+/** Linha de `extra.aguardando` como a RPC devolve (0697). */
+interface LinhaAguardando {
+  conversation_id: string;
+  contact_id: string | null;
+  nome: string | null;
+  nome_exibicao: string | null;
+  last_inbound_at: string;
+  despedida: boolean | null;
+  tipo: string | null;
+  previa: string | null;
 }
 
 /** Soma do gasto (em centavos) de todas as linhas lidas da Meta. */

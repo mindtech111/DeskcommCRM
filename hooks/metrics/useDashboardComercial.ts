@@ -30,6 +30,8 @@ export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"
     falha: string | null;
     investido_cents: number | null;
     investido_anterior_cents: number | null;
+    /** Leads do período que chegaram por um anúncio da Meta (base do custo por lead). */
+    leads_de_anuncio?: number;
     dias_medidos: number;
     lido_em: string | null;
   };
@@ -39,6 +41,7 @@ export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"
     kpis: RespostaComercial["kpis"];
     funil_topo: number | null;
     funil_fim: number | null;
+    leads_de_anuncio?: number;
   };
   extra: {
     ciclo_medio_dias: number | null;
@@ -50,10 +53,27 @@ export interface RespostaDashboard extends Omit<RespostaComercial, "prioridades"
       vendas_sem_valor: number;
       sem_resposta: number;
       sem_resposta_24h: number;
+      /** Última mensagem do cliente é só despedida (obrigada, ok, figurinha): não conta acima. */
+      sem_resposta_despedida?: number;
       tarefas_vencidas: number;
       tarefas_hoje: number;
     };
+    /** Conversas com a última mensagem do cliente: precisam de resposta primeiro, despedidas depois. */
+    aguardando?: ConversaAguardando[];
+    /** Tempo da criação até a primeira chegada em cada etapa (safra do período). */
+    tempos_etapas?: Array<{ stage_id: string; nome: string; leads: number; media_dias: number | null; mediana_dias: number | null }>;
   };
+}
+
+export interface ConversaAguardando {
+  conversation_id: string;
+  contact_id: string | null;
+  /** Nome pronto para a tela (o servidor aplica nomeDoContato). */
+  nome: string;
+  last_inbound_at: string;
+  despedida: boolean;
+  tipo: string | null;
+  previa: string;
 }
 
 export function useDashboardComercial(f: FiltroComercial) {
