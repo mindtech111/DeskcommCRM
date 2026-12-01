@@ -12,6 +12,7 @@
  *  - vendido ≠ recebido; investimento e ROI vêm do gasto por anúncio lido
  *    da Meta (só leitura) e ficam "—" onde não há gasto ligado.
  */
+import { useT } from "@/hooks/i18n/useT";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -265,6 +266,7 @@ function AvatarDoContato({ nome, contatoId, temFoto }: { nome: string; contatoId
 /* ── tela ──────────────────────────────────────────────────────────────── */
 
 export function DashboardComercial() {
+  const t = useT();
   const [atalho, setAtalho] = useState<Atalho>("mes");
   const [livre, setLivre] = useState(() => janelaDoAtalho("30d"));
   const [pipeline, setPipeline] = useState<string | null>(null);
@@ -301,7 +303,7 @@ export function DashboardComercial() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-text">Dashboard comercial</h1>
           <p className="mt-0.5 text-sm text-text-muted">
-            Visão geral do desempenho comercial
+            {t("Visão geral do desempenho comercial")}
             {r ? ` · funil ${r.pipeline.nome}` : ""}
             {isFetching && r ? " · atualizando" : ""}
           </p>
@@ -336,7 +338,7 @@ export function DashboardComercial() {
               comparar ? "border-border-strong bg-surface text-text" : "border-border bg-surface text-text-muted"
             }`}
           >
-            {comparar ? "✓ " : ""}Comparar com período anterior
+            {comparar ? "✓ " : ""}{t("Comparar com período anterior")}
           </button>
           <button
             type="button"
@@ -359,7 +361,7 @@ export function DashboardComercial() {
               value={pipeline ?? ""}
               onChange={(e) => setPipeline(e.target.value || null)}
             >
-              <option value="">Funil padrão</option>
+              <option value="">{t("Funil padrão")}</option>
               {r?.pipelines.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nome}
@@ -377,7 +379,7 @@ export function DashboardComercial() {
                 max={livre.fim}
                 onChange={(e) => setLivre((v) => ({ ...v, inicio: e.target.value }))}
               />
-              até
+              {t("até")}
               <input
                 type="date"
                 className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-text"
@@ -392,7 +394,7 @@ export function DashboardComercial() {
 
       {isError ? (
         <div className="flex items-center gap-3 rounded-lg border border-border p-4 text-sm">
-          Não consegui carregar o dashboard.
+          {t("Não consegui carregar o dashboard.")}
           <Button size="sm" variant="secondary" onClick={() => void refetch()}>
             Tentar de novo
           </Button>
@@ -491,18 +493,18 @@ export function DashboardComercial() {
                 <FunilVisual etapas={r.funil} />
                 <div className="mx-4 flex flex-col justify-center gap-4 rounded-lg bg-surface-elevated p-4 md:mx-0">
                   <div>
-                    <p className="text-xs font-medium text-text-muted">Taxa de conversão</p>
+                    <p className="text-xs font-medium text-text-muted">{t("Taxa de conversão")}</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-text">{pct(fim, topo)}</p>
                     <p className="text-[11px] text-text-subtle">de lead a venda</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium text-text-muted">Tempo médio do ciclo</p>
+                    <p className="text-xs font-medium text-text-muted">{t("Tempo médio do ciclo")}</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-text">
                       {r.extra.ciclo_medio_dias == null
                         ? "—"
                         : `${r.extra.ciclo_medio_dias.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} dias`}
                     </p>
-                    <p className="text-[11px] text-text-subtle">do primeiro contato até a venda</p>
+                    <p className="text-[11px] text-text-subtle">{t("do primeiro contato até a venda")}</p>
                   </div>
                 </div>
               </div>
@@ -525,7 +527,7 @@ export function DashboardComercial() {
                     <th className={`${TH} text-right`}>%</th>
                     <th className={`${TH} text-right`}>Agendam.</th>
                     <th className={`${TH} text-right`}>Vendas</th>
-                    <th className={`${TH} text-right`}>Conversão</th>
+                    <th className={`${TH} text-right`}>{t("Conversão")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -569,12 +571,12 @@ export function DashboardComercial() {
               info="Leads do período casados com a campanha pelo anúncio de origem. Investimento lido da Meta (só leitura); ROI = faturamento ÷ investimento."
               acao={
                 <select
-                  aria-label="Filtrar campanhas"
+                  aria-label={t("Filtrar campanhas")}
                   className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-text"
                   value={filtroCampanha}
                   onChange={(e) => setFiltroCampanha(e.target.value as typeof filtroCampanha)}
                 >
-                  <option value="todas">Todas as campanhas</option>
+                  <option value="todas">{t("Todas as campanhas")}</option>
                   <option value="meta">Meta Ads</option>
                   <option value="outros">Outros canais</option>
                 </select>
@@ -585,12 +587,12 @@ export function DashboardComercial() {
                     {r.meta_ads.investido_cents != null
                       ? `Investido na Meta no período: ${reais(r.meta_ads.investido_cents)}`
                       : r.meta_ads.conectado
-                        ? "Gasto da Meta indisponível agora"
-                        : "Meta Ads não conectada: sem investimento e ROI"}
+                        ? t("Gasto da Meta indisponível agora")
+                        : t("Meta Ads não conectada: sem investimento e ROI")}
                     {` · ${INT.format(r.sem_anuncio)} leads sem campanha`}
                   </span>
                   <Link href="/app/ads/meta" className="rounded-sm font-medium text-text underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-                    Ver todas as campanhas
+                    {t("Ver todas as campanhas")}
                     <CaretRight size={12} className="ml-0.5 inline align-[-1px]" aria-hidden />
                   </Link>
                 </span>
@@ -609,7 +611,7 @@ export function DashboardComercial() {
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left">
-                    <th className={TH}>Campanha</th>
+                    <th className={TH}>{t("Campanha")}</th>
                     <th className={TH}>Canal</th>
                     <th className={`${TH} text-right`}>Leads</th>
                     <th className={`${TH} text-right`}>Agend.</th>
@@ -628,7 +630,7 @@ export function DashboardComercial() {
                       return (
                         <tr>
                           <td className={`${TD} text-text-muted`} colSpan={8}>
-                            Nenhuma campanha no período.
+                            {t("Nenhuma campanha no período.")}
                           </td>
                         </tr>
                       );
@@ -680,7 +682,7 @@ export function DashboardComercial() {
               info="Abertas, ordenadas por valor × chance da etapa. Interesse: campo do lead, tag ou tema da campanha de origem."
               rodape={
                 <Link href={`/app/pipelines/${r.pipeline.id}`} className="rounded-sm font-medium text-text underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
-                  Ver todas as oportunidades
+                  {t("Ver todas as oportunidades")}
                   <CaretRight size={12} className="ml-0.5 inline align-[-1px]" aria-hidden />
                 </Link>
               }
@@ -699,7 +701,7 @@ export function DashboardComercial() {
                     <th className={TH}>Interesse</th>
                     <th className={`${TH} text-right`}>Valor</th>
                     <th className={TH}>Nota</th>
-                    <th className={TH}>Próxima ação</th>
+                    <th className={TH}>{t("Próxima ação")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -739,7 +741,7 @@ export function DashboardComercial() {
                             <CalendarBlank size={14} className="mt-0.5 shrink-0 text-text-subtle" />
                             <span className="min-w-0">
                               <span className="block truncate text-xs text-text" title={acao ?? "Sem tarefa"}>
-                                {acao ?? "Sem tarefa"}
+                                {acao ?? t("Sem tarefa")}
                               </span>
                               <span className="block truncate text-[11px] text-text-subtle">
                                 {quando ?? (o.dias_sem_contato != null ? `sem contato há ${o.dias_sem_contato}d` : "")}
@@ -759,12 +761,12 @@ export function DashboardComercial() {
 
           <div className="grid grid-cols-2 divide-border overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-3 md:divide-x xl:grid-cols-6">
             {[
-              { r: "Ticket médio", v: ticket == null ? "—" : reais(ticket), s: comparar && ticketAnt != null ? `vs ${reais(ticketAnt)}` : "vendas com valor" },
+              { r: t("Ticket médio"), v: ticket == null ? "—" : reais(ticket), s: comparar && ticketAnt != null ? `vs ${reais(ticketAnt)}` : t("vendas com valor") },
               { r: "Pipeline (valor total)", v: reais(r.kpis.pipeline_aberto_cents), s: `${r.kpis.abertos_com_valor} com valor` },
-              { r: "Previsão de fechamento", v: reais(r.kpis.previsao_cents), s: "valor × chance da etapa" },
+              { r: t("Previsão de fechamento"), v: reais(r.kpis.previsao_cents), s: "valor × chance da etapa" },
               { r: "Oportunidades abertas", v: INT.format(r.kpis.abertos), s: `${INT.format(r.kpis.abertos_sem_responsavel)} sem responsável` },
               {
-                r: "Vendas este mês (até hoje)",
+                r: t("Vendas este mês (até hoje)"),
                 v: reais(r.extra.vendas_mes.valor_cents),
                 s: `${r.extra.vendas_mes.quantidade} vendas`,
               },
@@ -793,7 +795,7 @@ export function DashboardComercial() {
                 </>
               ) : (
                 <>
-                  <p className="mt-1 text-sm font-semibold text-text-muted">Não definida</p>
+                  <p className="mt-1 text-sm font-semibold text-text-muted">{t("Não definida")}</p>
                   <Link href="/app/painel" className="text-[11px] text-text underline underline-offset-2">
                     Definir no Painel
                   </Link>
@@ -810,6 +812,7 @@ export function DashboardComercial() {
 /* ── Fazer agora, nota e equipe ────────────────────────────────────────── */
 
 function FazerAgora({ r }: { r: RespostaDashboard }) {
+  const t = useT();
   const p = r.extra.pendencias;
   if (!p) return null;
   const itens = [
@@ -821,7 +824,7 @@ function FazerAgora({ r }: { r: RespostaDashboard }) {
   if (itens.length === 0) return null;
   return (
     <section className="rounded-lg border border-border bg-surface p-4">
-      <h2 className="mb-3 text-sm font-semibold text-text">Fazer agora</h2>
+      <h2 className="mb-3 text-sm font-semibold text-text">{t("Fazer agora")}</h2>
       {/* Colunas iguais ao número de itens: 3 ou 4 cards sempre ocupam a linha toda. */}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
         {itens.map((i) => (
@@ -864,22 +867,23 @@ function tempo(seg: number | null): string {
 }
 
 function PorAtendente({ equipe, semDono }: { equipe: RespostaDashboard["equipe"]; semDono: number }) {
+  const t = useT();
   return (
     <Cartao
       titulo="Desempenho por atendente"
       rodape={
         semDono > 0 ? (
           <span className="text-warning-fg">
-            {INT.format(semDono)} leads do período estão sem responsável e não entram na conta de ninguém.
+            {INT.format(semDono)} {t("leads do período estão sem responsável e não entram na conta de ninguém.")}
           </span>
         ) : undefined
       }
       info="Leads: recebidos no período como responsável. Conversão: vendas ÷ leads. Tempo de resposta: mediana entre a primeira mensagem do cliente numa conversa nova e a primeira resposta humana."
     >
       {equipe == null ? (
-        <p className="px-4 py-3 text-sm text-text-muted">Não consegui ler a equipe agora.</p>
+        <p className="px-4 py-3 text-sm text-text-muted">{t("Não consegui ler a equipe agora.")}</p>
       ) : equipe.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-text-muted">Sem atividade de atendentes no período.</p>
+        <p className="px-4 py-3 text-sm text-text-muted">{t("Sem atividade de atendentes no período.")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] text-sm">
@@ -889,7 +893,7 @@ function PorAtendente({ equipe, semDono }: { equipe: RespostaDashboard["equipe"]
                 <th className={`${TH} text-right`}>Leads</th>
                 <th className={`${TH} text-right`}>Agend.</th>
                 <th className={`${TH} text-right`}>Vendas</th>
-                <th className={`${TH} text-right`}>Conversão</th>
+                <th className={`${TH} text-right`}>{t("Conversão")}</th>
                 <th className={`${TH} text-right`}>Tempo de resposta</th>
                 <th className={`${TH} text-right`}>Mensagens</th>
               </tr>
@@ -900,7 +904,7 @@ function PorAtendente({ equipe, semDono }: { equipe: RespostaDashboard["equipe"]
                   <td className={TD}>
                     <span className="flex min-w-0 items-center gap-2">
                       <AvatarDoContato nome={p.nome ?? "?"} />
-                      <span className="truncate text-text">{p.nome ?? "Sem nome"}</span>
+                      <span className="truncate text-text">{p.nome ?? t("Sem nome")}</span>
                     </span>
                   </td>
                   <td className={`${TD} text-right tabular-nums`}>{INT.format(p.leads)}</td>
