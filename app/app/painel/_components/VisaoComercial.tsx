@@ -385,7 +385,7 @@ export function VisaoComercial() {
                 type="button"
                 onClick={() => setAtalho(k)}
                 aria-pressed={atalho === k}
-                className={`h-full rounded px-2.5 text-xs font-medium transition-colors ${
+                className={`h-full rounded-md px-2.5 text-xs font-medium transition-colors ${
                   atalho === k ? "bg-surface text-text shadow-xs" : "text-text-muted hover:text-text"
                 }`}
               >

@@ -314,14 +314,14 @@ export function DashboardComercial() {
             <span className="px-1 text-xs tabular-nums text-text">
               {janela.inicio.split("-").reverse().join("/")} - {janela.fim.split("-").reverse().join("/")}
             </span>
-            <div className="ml-1 flex h-7 items-center rounded bg-surface-elevated p-0.5">
+            <div className="ml-1 flex h-7 items-center rounded-md bg-surface-elevated p-0.5">
               {ATALHOS.map(([k, rot]) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setAtalho(k)}
                   aria-pressed={atalho === k}
-                  className={`h-full rounded px-2 text-[11px] font-medium transition-colors ${
+                  className={`h-full rounded-md px-2 text-[11px] font-medium transition-colors ${
                     atalho === k ? "bg-surface text-text shadow-xs" : "text-text-muted hover:text-text"
                   }`}
                 >
