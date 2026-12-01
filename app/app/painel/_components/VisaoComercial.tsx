@@ -334,9 +334,9 @@ export function VisaoComercial() {
   const t = useT();
   const [atalho, setAtalho] = useState<Atalho>("mes");
   const [livre, setLivre] = useState(() => janelaDoAtalho("30d"));
-  const [pipeline, setPipeline] = useState<string | null>(null);
+  const [funil, setFunil] = useState<string | null>(null);
   const janela = atalho === "livre" ? livre : janelaDoAtalho(atalho);
-  const { data, isLoading, isError, refetch, isFetching } = usePainelComercial({ ...janela, pipeline });
+  const { data, isLoading, isError, refetch, isFetching } = usePainelComercial({ ...janela, pipeline: funil });
   const r = data?.data;
 
   const ticket = useMemo(
@@ -367,8 +367,8 @@ export function VisaoComercial() {
         <div className="flex flex-wrap items-center gap-2">
           <select
             className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-text"
-            value={pipeline ?? ""}
-            onChange={(e) => setPipeline(e.target.value || null)}
+            value={funil ?? ""}
+            onChange={(e) => setFunil(e.target.value || null)}
             aria-label="Funil"
           >
             <option value="">{t("Funil padrão")}</option>
@@ -456,7 +456,7 @@ export function VisaoComercial() {
             <Kpi rotulo="Faturamento" valor={reais(r.kpis.faturamento_cents)} detalhe="vendido ≠ recebido" />
             <Kpi rotulo="Ticket médio" valor={ticket == null ? "—" : reais(ticket)} detalhe="vendas com valor" />
             <Kpi
-              rotulo="Pipeline aberto"
+              rotulo="Em aberto no funil"
               valor={reais(r.kpis.pipeline_aberto_cents)}
               detalhe={`${r.kpis.abertos_com_valor} de ${INT.format(r.kpis.abertos)} com valor`}
             />

@@ -269,12 +269,12 @@ export function DashboardComercial() {
   const t = useT();
   const [atalho, setAtalho] = useState<Atalho>("mes");
   const [livre, setLivre] = useState(() => janelaDoAtalho("30d"));
-  const [pipeline, setPipeline] = useState<string | null>(null);
+  const [funil, setFunil] = useState<string | null>(null);
   const [comparar, setComparar] = useState(true);
   const [verFiltros, setVerFiltros] = useState(false);
   const [filtroCampanha, setFiltroCampanha] = useState<"todas" | "meta" | "outros">("todas");
   const janela = atalho === "livre" ? livre : janelaDoAtalho(atalho);
-  const { data, isLoading, isError, refetch, isFetching } = useDashboardComercial({ ...janela, pipeline });
+  const { data, isLoading, isError, refetch, isFetching } = useDashboardComercial({ ...janela, pipeline: funil });
   const r = data?.data;
 
   const rotuloAnterior = useMemo(
@@ -347,7 +347,7 @@ export function DashboardComercial() {
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-text"
           >
             <Funnel size={14} />
-            Filtros{pipeline ? " · 1" : ""}
+            Filtros{funil ? " · 1" : ""}
           </button>
         </div>
       </div>
@@ -358,8 +358,8 @@ export function DashboardComercial() {
             Funil
             <select
               className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-text"
-              value={pipeline ?? ""}
-              onChange={(e) => setPipeline(e.target.value || null)}
+              value={funil ?? ""}
+              onChange={(e) => setFunil(e.target.value || null)}
             >
               <option value="">{t("Funil padrão")}</option>
               {r?.pipelines.map((p) => (
@@ -762,7 +762,7 @@ export function DashboardComercial() {
           <div className="grid grid-cols-2 divide-border overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-3 md:divide-x xl:grid-cols-6">
             {[
               { r: t("Ticket médio"), v: ticket == null ? "—" : reais(ticket), s: comparar && ticketAnt != null ? `vs ${reais(ticketAnt)}` : t("vendas com valor") },
-              { r: "Pipeline (valor total)", v: reais(r.kpis.pipeline_aberto_cents), s: `${r.kpis.abertos_com_valor} com valor` },
+              { r: "Em aberto no funil", v: reais(r.kpis.pipeline_aberto_cents), s: `${r.kpis.abertos_com_valor} com valor` },
               { r: t("Previsão de fechamento"), v: reais(r.kpis.previsao_cents), s: "valor × chance da etapa" },
               { r: "Oportunidades abertas", v: INT.format(r.kpis.abertos), s: `${INT.format(r.kpis.abertos_sem_responsavel)} sem responsável` },
               {
