@@ -27,6 +27,10 @@ import {
   CurrencyCircleDollar,
   Funnel,
   CaretRight,
+  Receipt,
+  CalendarX,
+  UserCircle,
+  ChatCircle,
   Info,
   Megaphone,
   ShoppingBag,
@@ -489,7 +493,7 @@ export function DashboardComercial() {
                   <div>
                     <p className="text-xs font-medium text-text-muted">Taxa de conversão</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-text">{pct(fim, topo)}</p>
-                    <p className="text-[11px] text-text-subtle">lead → venda</p>
+                    <p className="text-[11px] text-text-subtle">de lead a venda</p>
                   </div>
                   <div>
                     <p className="text-xs font-medium text-text-muted">Tempo médio do ciclo</p>
@@ -585,8 +589,9 @@ export function DashboardComercial() {
                         : "Meta Ads não conectada: sem investimento e ROI"}
                     {` · ${INT.format(r.sem_anuncio)} leads sem campanha`}
                   </span>
-                  <Link href="/app/ads/meta" className="font-medium text-text underline-offset-2 hover:underline">
-                    Ver todas as campanhas →
+                  <Link href="/app/ads/meta" className="rounded-sm font-medium text-text underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+                    Ver todas as campanhas
+                    <CaretRight size={12} className="ml-0.5 inline align-[-1px]" aria-hidden />
                   </Link>
                 </span>
               }
@@ -674,8 +679,9 @@ export function DashboardComercial() {
               titulo="Oportunidades com maior chance de fechamento"
               info="Abertas, ordenadas por valor × chance da etapa. Interesse: campo do lead, tag ou tema da campanha de origem."
               rodape={
-                <Link href={`/app/pipelines/${r.pipeline.id}`} className="font-medium text-text underline-offset-2 hover:underline">
-                  Ver todas as oportunidades →
+                <Link href={`/app/pipelines/${r.pipeline.id}`} className="rounded-sm font-medium text-text underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+                  Ver todas as oportunidades
+                  <CaretRight size={12} className="ml-0.5 inline align-[-1px]" aria-hidden />
                 </Link>
               }
             >
@@ -807,10 +813,10 @@ function FazerAgora({ r }: { r: RespostaDashboard }) {
   const p = r.extra.pendencias;
   if (!p) return null;
   const itens = [
-    { n: p.sem_resposta, rotulo: "Conversas esperando resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : "todas recentes", href: "/app/inbox", tom: "bg-error-fg" },
-    { n: p.sem_responsavel, rotulo: "Oportunidades sem responsável", extra: "abertas no funil", href: `/app/pipelines/${r.pipeline.id}`, tom: "bg-warning-fg" },
-    { n: p.tarefas_vencidas, rotulo: "Tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : "nenhuma para hoje", href: "/app/tasks", tom: "bg-error-fg" },
-    { n: p.vendas_sem_valor, rotulo: "Vendas sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}`, tom: "bg-warning-fg" },
+    { n: p.sem_resposta, rotulo: "Conversas esperando resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : "todas recentes", href: "/app/inbox", tom: "text-error-fg bg-error-bg", Icone: ChatCircle },
+    { n: p.sem_responsavel, rotulo: "Oportunidades sem responsável", extra: "abertas no funil", href: `/app/pipelines/${r.pipeline.id}`, tom: "text-warning-fg bg-warning-bg", Icone: UserCircle },
+    { n: p.tarefas_vencidas, rotulo: "Tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : "nenhuma para hoje", href: "/app/tasks", tom: "text-error-fg bg-error-bg", Icone: CalendarX },
+    { n: p.vendas_sem_valor, rotulo: "Vendas sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}`, tom: "text-warning-fg bg-warning-bg", Icone: Receipt },
   ].filter((i) => i.n > 0);
   if (itens.length === 0) return null;
   return (
@@ -822,9 +828,11 @@ function FazerAgora({ r }: { r: RespostaDashboard }) {
           <li key={i.rotulo}>
             <Link
               href={i.href}
-              className="group flex h-full items-center gap-4 rounded-md border border-border px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-elevated"
+              className="group flex h-full items-center gap-3 rounded-md border border-border px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
-              <span className={`h-9 w-1 shrink-0 rounded-full ${i.tom}`} aria-hidden />
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-md ${i.tom}`} aria-hidden>
+                <i.Icone size={18} />
+              </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] text-text-muted">{i.rotulo}</span>
                 <span className="mt-0.5 flex items-baseline gap-2">
