@@ -19,7 +19,10 @@ import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useDashboardComercial, type RespostaDashboard } from "@/hooks/metrics/useDashboardComercial";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useBulkConversations } from "@/hooks/inbox/useBulkConversations";
+import { useQueryClient } from "@tanstack/react-query";
+import { useDashboardComercial, type ConversaAguardando, type RespostaDashboard } from "@/hooks/metrics/useDashboardComercial";
 import {
   ArrowDown,
   ArrowUp,
@@ -34,6 +37,7 @@ import {
   ChatCircle,
   Info,
   Megaphone,
+  Target,
   ShoppingBag,
   UserCheck,
   UsersThree,
@@ -284,6 +288,15 @@ export function DashboardComercial() {
   const ticket = r && r.kpis.vendas_com_valor > 0 ? r.kpis.faturamento_cents / r.kpis.vendas_com_valor : null;
   const ticketAnt =
     r && r.anterior.kpis.vendas_com_valor > 0 ? r.anterior.kpis.faturamento_cents / r.anterior.kpis.vendas_com_valor : null;
+  // Custo por lead: investimento da Meta ÷ leads que vieram de anúncio da Meta.
+  const cpl =
+    r && r.meta_ads.investido_cents != null && (r.meta_ads.leads_de_anuncio ?? 0) > 0
+      ? r.meta_ads.investido_cents / (r.meta_ads.leads_de_anuncio as number)
+      : null;
+  const cplAnterior =
+    r && r.meta_ads.investido_anterior_cents != null && (r.anterior.leads_de_anuncio ?? 0) > 0
+      ? r.meta_ads.investido_anterior_cents / (r.anterior.leads_de_anuncio as number)
+      : null;
   const topo = r?.funil[0]?.chegaram ?? 0;
   const fim = r?.funil[r.funil.length - 1]?.chegaram ?? 0;
   const meta = r?.extra.meta_mensal_cents ?? null;
@@ -400,8 +413,8 @@ export function DashboardComercial() {
           </Button>
         </div>
       ) : isLoading || !r ? (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, i) => (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-7">
+          {Array.from({ length: 7 }).map((_, i) => (
             <div key={i} className="ds-esqueleto h-32 rounded-lg" />
           ))}
         </div>
@@ -409,7 +422,7 @@ export function DashboardComercial() {
         <>
           <FazerAgora r={r} />
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-7">
             <CardKpi
               rotulo="Leads recebidos"
               valor={INT.format(r.kpis.leads)}
@@ -469,6 +482,23 @@ export function DashboardComercial() {
                   : `${reais(r.meta_ads.investido_cents / Math.max(1, r.meta_ads.dias_medidos))}/dia · ${reais(
                       (r.meta_ads.investido_cents / Math.max(1, r.meta_ads.dias_medidos)) * 7,
                     )}/semana`
+              }
+            />
+            <CardKpi
+              rotulo="Custo por lead"
+              dica="Investimento da Meta no período dividido pelos leads que chegaram por um anúncio da Meta. Leads de outros canais não entram na conta."
+              valor={cpl == null ? "—" : reais(cpl)}
+              icone={Target}
+              atual={cpl}
+              anterior={cplAnterior}
+              anteriorTexto={cplAnterior == null ? "—" : reais(cplAnterior)}
+              rotuloAnterior={rotuloAnterior}
+              comparar={comparar}
+              neutro
+              rodape={
+                r.meta_ads.investido_cents == null
+                  ? t("Depende do investimento da Meta")
+                  : `${INT.format(r.meta_ads.leads_de_anuncio ?? 0)} ${t("leads de anúncio")}`
               }
             />
             <CardKpi
@@ -564,6 +594,29 @@ export function DashboardComercial() {
               </table>
             </Cartao>
           </div>
+
+          {r.extra.tempos_etapas && r.extra.tempos_etapas.length > 0 ? (
+            <Cartao
+              titulo="Tempo até cada etapa"
+              info="Dos leads que entraram no período: tempo da criação do lead até a primeira vez que ele chegou a cada etapa. Média e mediana; o histórico de etapas existe desde 20/10/2026."
+            >
+              <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border md:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]">
+                {r.extra.tempos_etapas.map((e) => (
+                  <li key={e.stage_id} className="flex min-w-0 flex-col gap-1 bg-surface px-3 py-3">
+                    <span className="truncate text-xs text-text-muted" title={e.nome}>
+                      {e.nome}
+                    </span>
+                    <span className="text-xl font-semibold leading-none tabular-nums text-text">{duracaoEmDias(e.media_dias)}</span>
+                    <span className="truncate text-[11px] text-text-subtle">
+                      {e.leads > 0
+                        ? `${t("mediana")} ${duracaoEmDias(e.mediana_dias)} · ${INT.format(e.leads)} ${e.leads === 1 ? t("lead") : t("leads")}`
+                        : t("nenhum lead chegou")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Cartao>
+          ) : null}
 
           <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <Cartao
@@ -813,26 +866,44 @@ export function DashboardComercial() {
 
 function FazerAgora({ r }: { r: RespostaDashboard }) {
   const t = useT();
+  const [esperandoAberto, setEsperandoAberto] = useState(false);
   const p = r.extra.pendencias;
   if (!p) return null;
+  const despedidas = p.sem_resposta_despedida ?? 0;
+  const lista = r.extra.aguardando ?? null;
+  const extraResposta = [
+    p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} ${t("há mais de 24h")}` : p.sem_resposta > 0 ? t("todas recentes") : null,
+    despedidas > 0 ? `${INT.format(despedidas)} ${despedidas === 1 ? t("só agradeceu") : t("só agradeceram")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const itens = [
-    { n: p.sem_resposta, rotulo: "Conversas esperando resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : "todas recentes", href: "/app/inbox", tom: "text-error-fg bg-error-bg", Icone: ChatCircle },
-    { n: p.sem_responsavel, rotulo: "Oportunidades sem responsável", extra: "abertas no funil", href: `/app/pipelines/${r.pipeline.id}`, tom: "text-warning-fg bg-warning-bg", Icone: UserCircle },
-    { n: p.tarefas_vencidas, rotulo: "Tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : "nenhuma para hoje", href: "/app/tasks", tom: "text-error-fg bg-error-bg", Icone: CalendarX },
-    { n: p.vendas_sem_valor, rotulo: "Vendas sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}`, tom: "text-warning-fg bg-warning-bg", Icone: Receipt },
-  ].filter((i) => i.n > 0);
+    {
+      n: p.sem_resposta,
+      mostrar: p.sem_resposta + despedidas > 0,
+      rotulo: t("Conversas esperando resposta"),
+      extra: extraResposta,
+      href: "/app/inbox",
+      // Com a lista na resposta, o card abre o painel para responder ou fechar dali.
+      abrir: lista ? () => setEsperandoAberto(true) : undefined,
+      tom: "text-error-fg bg-error-bg",
+      Icone: ChatCircle,
+    },
+    { n: p.sem_responsavel, mostrar: p.sem_responsavel > 0, rotulo: t("Oportunidades sem responsável"), extra: t("abertas no funil"), href: `/app/pipelines/${r.pipeline.id}`, abrir: undefined, tom: "text-warning-fg bg-warning-bg", Icone: UserCircle },
+    { n: p.tarefas_vencidas, mostrar: p.tarefas_vencidas > 0, rotulo: t("Tarefas vencidas"), extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} ${t("para hoje")}` : t("nenhuma para hoje"), href: "/app/tasks", abrir: undefined, tom: "text-error-fg bg-error-bg", Icone: CalendarX },
+    { n: p.vendas_sem_valor, mostrar: p.vendas_sem_valor > 0, rotulo: t("Vendas sem valor"), extra: t("faturamento incompleto"), href: `/app/pipelines/${r.pipeline.id}`, abrir: undefined, tom: "text-warning-fg bg-warning-bg", Icone: Receipt },
+  ].filter((i) => i.mostrar);
   if (itens.length === 0) return null;
+  const classeDoItem =
+    "group flex h-full w-full items-center gap-3 rounded-md border border-border px-4 py-3 text-left transition-colors hover:border-border-strong hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg";
   return (
     <section className="rounded-lg border border-border bg-surface p-4">
       <h2 className="mb-3 text-sm font-semibold text-text">{t("Fazer agora")}</h2>
       {/* Colunas iguais ao número de itens: 3 ou 4 cards sempre ocupam a linha toda. */}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
-        {itens.map((i) => (
-          <li key={i.rotulo}>
-            <Link
-              href={i.href}
-              className="group flex h-full items-center gap-3 rounded-md border border-border px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-elevated focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-            >
+        {itens.map((i) => {
+          const miolo = (
+            <>
               <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-md ${i.tom}`} aria-hidden>
                 <i.Icone size={18} />
               </span>
@@ -840,15 +911,157 @@ function FazerAgora({ r }: { r: RespostaDashboard }) {
                 <span className="block truncate text-[13px] text-text-muted">{i.rotulo}</span>
                 <span className="mt-0.5 flex items-baseline gap-2">
                   <span className="text-2xl font-semibold leading-none tabular-nums text-text">{INT.format(i.n)}</span>
-                  <span className="truncate text-xs text-text-subtle">{i.extra}</span>
+                  <span className="truncate text-xs text-text-subtle" title={i.extra}>{i.extra}</span>
                 </span>
               </span>
               <CaretRight size={16} className="shrink-0 text-text-subtle group-hover:text-text" aria-hidden />
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          return (
+            <li key={i.rotulo}>
+              {i.abrir ? (
+                <button type="button" onClick={i.abrir} className={classeDoItem}>
+                  {miolo}
+                </button>
+              ) : (
+                <Link href={i.href} className={classeDoItem}>
+                  {miolo}
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {lista ? <EsperandoResposta aberto={esperandoAberto} aoMudar={setEsperandoAberto} lista={lista} /> : null}
     </section>
+  );
+}
+
+const ROTULO_DO_TIPO: Record<string, string> = {
+  audio: "Áudio",
+  image: "Imagem",
+  video: "Vídeo",
+  document: "Documento",
+  sticker: "Figurinha",
+  reaction: "Reação",
+};
+
+/** Dias (fração) em texto curto: abaixo de 1 dia, em horas. */
+function duracaoEmDias(v: number | null): string {
+  if (v == null) return "—";
+  if (v < 1) return `${Math.max(0, Math.round(v * 24))} h`;
+  return `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} d`;
+}
+
+function haQuanto(iso: string): string {
+  const h = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 3_600_000));
+  if (h < 1) return "agora";
+  if (h < 24) return `${h} h`;
+  return `${Math.floor(h / 24)} d`;
+}
+
+/**
+ * Painel do "Fazer agora": quem precisa de resposta e, à parte, quem só
+ * agradeceu (0697). Abrir leva à conversa no Inbox; Fechar encerra a conversa
+ * pela mesma rota em lote do Inbox. Uma mensagem nova do cliente reabre (0396).
+ */
+function EsperandoResposta({
+  aberto,
+  aoMudar,
+  lista,
+}: {
+  aberto: boolean;
+  aoMudar: (v: boolean) => void;
+  lista: ConversaAguardando[];
+}) {
+  const t = useT();
+  const qc = useQueryClient();
+  const lote = useBulkConversations();
+  const [fechadas, setFechadas] = useState<Set<string>>(() => new Set());
+  const visiveis = lista.filter((c) => !fechadas.has(c.conversation_id));
+  const pendentes = visiveis.filter((c) => !c.despedida);
+  const despedidas = visiveis.filter((c) => c.despedida);
+
+  const fechar = (ids: string[]) => {
+    if (ids.length === 0) return;
+    lote.mutate(
+      { action: "close", ids },
+      {
+        onSuccess: (res) => {
+          const feitos = res.data.resultados.filter((x) => x.feito).map((x) => x.id);
+          setFechadas((s) => new Set([...s, ...feitos]));
+          void qc.invalidateQueries({ queryKey: ["metrics", "dashboard"] });
+        },
+      },
+    );
+  };
+
+  const linha = (c: ConversaAguardando) => (
+    <li key={c.conversation_id} className="flex items-center gap-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-text">{c.nome}</p>
+        <p className="truncate text-xs text-text-muted">
+          {c.previa ? c.previa : t(ROTULO_DO_TIPO[c.tipo ?? ""] ?? "Mensagem")}
+        </p>
+      </div>
+      <span className="shrink-0 text-xs tabular-nums text-text-subtle">{t(haQuanto(c.last_inbound_at))}</span>
+      <Button asChild size="sm" variant="outline">
+        <Link href={`/app/inbox?id=${encodeURIComponent(c.conversation_id)}`}>{t("Abrir")}</Link>
+      </Button>
+      <Button size="sm" variant="ghost" disabled={lote.isPending} onClick={() => fechar([c.conversation_id])}>
+        {t("Fechar")}
+      </Button>
+    </li>
+  );
+
+  return (
+    <Sheet open={aberto} onOpenChange={aoMudar}>
+      <SheetContent side="right" className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-lg">
+        <SheetHeader>
+          <SheetTitle>{t("Conversas esperando resposta")}</SheetTitle>
+          <SheetDescription>
+            {t("A última mensagem é do cliente. Feche as que já terminaram: se o cliente escrever de novo, a conversa volta a abrir.")}
+          </SheetDescription>
+        </SheetHeader>
+
+        <section>
+          <h3 className="text-sm font-semibold text-text">
+            {t("Precisam de resposta")} <span className="font-normal tabular-nums text-text-muted">{INT.format(pendentes.length)}</span>
+          </h3>
+          {pendentes.length === 0 ? (
+            <p className="py-3 text-sm text-text-muted">{t("Nenhuma conversa esperando resposta.")}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {pendentes.map(linha)}
+            </ul>
+          )}
+        </section>
+
+        {despedidas.length > 0 ? (
+          <section>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-text">
+                {t("Só agradeceram")} <span className="font-normal tabular-nums text-text-muted">{INT.format(despedidas.length)}</span>
+              </h3>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={lote.isPending}
+                onClick={() => fechar(despedidas.map((c) => c.conversation_id))}
+              >
+                {t("Fechar todas")}
+              </Button>
+            </div>
+            <p className="mt-1 text-xs text-text-muted">
+              {t("A última mensagem foi um agradecimento, um ok ou uma figurinha. Não contam como esperando resposta.")}
+            </p>
+            <ul className="divide-y divide-border">
+              {despedidas.map(linha)}
+            </ul>
+          </section>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
