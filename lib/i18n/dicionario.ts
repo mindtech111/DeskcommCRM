@@ -45,7 +45,7 @@ export const DICIONARIO: Traducoes = {
   "Não consegui carregar o dashboard.": { es: "No pude cargar el dashboard." },
   "Taxa de conversão": { es: "Tasa de conversión" },
   "Tempo médio do ciclo": { es: "Tiempo medio del ciclo" },
-  "do primeiro contato até a venda": { es: "del primer contacto a la venta" },
+  "da criação do lead até a venda": { es: "de la creación del lead a la venta" },
   "Filtrar campanhas": { es: "Filtrar campañas" },
   "Todas as campanhas": { es: "Todas las campañas" },
   "Gasto da Meta indisponível agora": { es: "Gasto de Meta no disponible ahora" },
