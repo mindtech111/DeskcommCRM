@@ -504,7 +504,7 @@ export function DashboardComercial() {
                         ? "—"
                         : `${r.extra.ciclo_medio_dias.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} dias`}
                     </p>
-                    <p className="text-[11px] text-text-subtle">{t("do primeiro contato até a venda")}</p>
+                    <p className="text-[11px] text-text-subtle">{t("da criação do lead até a venda")}</p>
                   </div>
                 </div>
               </div>
