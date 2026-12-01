@@ -26,6 +26,7 @@ import {
   CalendarCheck,
   CurrencyCircleDollar,
   Funnel,
+  CaretRight,
   Info,
   Megaphone,
   ShoppingBag,
@@ -129,7 +130,7 @@ function CardKpi({
   return (
     <div className="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="truncate pt-0.5 text-[11px] font-medium uppercase tracking-wide text-text-muted" title={dica ?? rotulo}>
+        <p className="truncate pt-0.5 text-[13px] font-medium text-text-muted" title={dica ?? rotulo}>
           {rotulo}
         </p>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border bg-surface-elevated text-text-muted">
@@ -168,7 +169,7 @@ function Cartao({
   return (
     <section className="flex min-w-0 flex-col rounded-lg border border-border bg-surface">
       <header className="flex min-h-12 items-center justify-between gap-3 px-4 pt-3">
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-text">
           {titulo}
           {info ? (
             <span title={info} aria-label={info} className="cursor-help text-text-subtle">
@@ -486,12 +487,12 @@ export function DashboardComercial() {
                 <FunilVisual etapas={r.funil} />
                 <div className="mx-4 flex flex-col justify-center gap-4 rounded-lg bg-surface-elevated p-4 md:mx-0">
                   <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Taxa de conversão</p>
+                    <p className="text-xs font-medium text-text-muted">Taxa de conversão</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-text">{pct(fim, topo)}</p>
                     <p className="text-[11px] text-text-subtle">lead → venda</p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-text-muted">Tempo médio do ciclo</p>
+                    <p className="text-xs font-medium text-text-muted">Tempo médio do ciclo</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-text">
                       {r.extra.ciclo_medio_dias == null
                         ? "—"
@@ -683,8 +684,8 @@ export function DashboardComercial() {
                   <col />
                   <col className="w-[5.5rem]" />
                   <col className="w-[4.5rem]" />
-                  <col className="w-[3.75rem]" />
-                  <col className="w-[9.5rem]" />
+                  <col className="w-[5.25rem]" />
+                  <col className="w-[9rem]" />
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-left">
@@ -763,7 +764,7 @@ export function DashboardComercial() {
               },
             ].map((c) => (
               <div key={c.r} className="min-w-0 border-b border-border px-4 py-3 text-center xl:border-b-0">
-                <p className="truncate text-[10px] font-medium uppercase tracking-wide text-text-muted" title={c.r}>
+                <p className="truncate text-xs font-medium text-text-muted" title={c.r}>
                   {c.r}
                 </p>
                 <p className="mt-1 whitespace-nowrap text-xl font-semibold tabular-nums text-text">{c.v}</p>
@@ -771,7 +772,7 @@ export function DashboardComercial() {
               </div>
             ))}
             <div className="min-w-0 px-4 py-3">
-              <p className="truncate text-[10px] font-medium uppercase tracking-wide text-text-muted">Meta mensal</p>
+              <p className="truncate text-xs font-medium text-text-muted">Meta mensal</p>
               {meta ? (
                 <>
                   <p className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums text-text">{reais(meta)}</p>
@@ -806,30 +807,32 @@ function FazerAgora({ r }: { r: RespostaDashboard }) {
   const p = r.extra.pendencias;
   if (!p) return null;
   const itens = [
-    { n: p.sem_resposta, rotulo: "conversas esperando nossa resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : null, href: "/app/inbox" },
-    { n: p.sem_responsavel, rotulo: "oportunidades abertas sem responsável", extra: null, href: `/app/pipelines/${r.pipeline.id}` },
-    { n: p.tarefas_vencidas, rotulo: "tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : null, href: "/app/tasks" },
-    { n: p.vendas_sem_valor, rotulo: "vendas do período sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}` },
+    { n: p.sem_resposta, rotulo: "Conversas esperando resposta", extra: p.sem_resposta_24h > 0 ? `${INT.format(p.sem_resposta_24h)} há mais de 24h` : "todas recentes", href: "/app/inbox", tom: "bg-error-fg" },
+    { n: p.sem_responsavel, rotulo: "Oportunidades sem responsável", extra: "abertas no funil", href: `/app/pipelines/${r.pipeline.id}`, tom: "bg-warning-fg" },
+    { n: p.tarefas_vencidas, rotulo: "Tarefas vencidas", extra: p.tarefas_hoje > 0 ? `+ ${INT.format(p.tarefas_hoje)} para hoje` : "nenhuma para hoje", href: "/app/tasks", tom: "bg-error-fg" },
+    { n: p.vendas_sem_valor, rotulo: "Vendas sem valor", extra: "faturamento incompleto", href: `/app/pipelines/${r.pipeline.id}`, tom: "bg-warning-fg" },
   ].filter((i) => i.n > 0);
   if (itens.length === 0) return null;
   return (
-    <section className="rounded-lg border border-warning-fg/30 bg-surface px-4 py-3">
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text">Fazer agora</h2>
-      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="rounded-lg border border-border bg-surface p-4">
+      <h2 className="mb-3 text-sm font-semibold text-text">Fazer agora</h2>
+      {/* Colunas iguais ao número de itens: 3 ou 4 cards sempre ocupam a linha toda. */}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
         {itens.map((i) => (
           <li key={i.rotulo}>
             <Link
               href={i.href}
-              className="group flex h-full items-baseline gap-2 rounded-md border border-border px-3 py-2 transition-colors hover:border-border-strong hover:bg-surface-elevated"
+              className="group flex h-full items-center gap-4 rounded-md border border-border px-4 py-3 transition-colors hover:border-border-strong hover:bg-surface-elevated"
             >
-              <span className="text-lg font-semibold tabular-nums text-text">{INT.format(i.n)}</span>
-              <span className="min-w-0 text-xs leading-snug text-text-muted">
-                {i.rotulo}
-                {i.extra ? <span className="block text-[11px] text-text-subtle">{i.extra}</span> : null}
+              <span className={`h-9 w-1 shrink-0 rounded-full ${i.tom}`} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] text-text-muted">{i.rotulo}</span>
+                <span className="mt-0.5 flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold leading-none tabular-nums text-text">{INT.format(i.n)}</span>
+                  <span className="truncate text-xs text-text-subtle">{i.extra}</span>
+                </span>
               </span>
-              <span className="ml-auto text-text-subtle group-hover:text-text" aria-hidden>
-                →
-              </span>
+              <CaretRight size={16} className="shrink-0 text-text-subtle group-hover:text-text" aria-hidden />
             </Link>
           </li>
         ))}
