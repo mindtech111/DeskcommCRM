@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Janela pós-venda",
+    "subtitle": "mensagem depois do ganho não abre card, se o funil pedir",
+    "output": "janela-pos-venda.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "canal", "label": "Entrada" },
+    { "id": "regra", "label": "Regra" },
+    { "id": "dados", "label": "Banco" },
+    { "id": "tela", "label": "Tela" }
+  ],
+  "mainPath": ["mensagem", "nascimento", "atividade", "card", "retomar"],
+  "nodes": [
+    {
+      "id": "mensagem",
+      "lane": "canal",
+      "col": 1,
+      "type": "backend",
+      "label": "pós-entrada",
+      "sublabel": "abrirDemanda"
+    },
+    {
+      "id": "voz",
+      "lane": "canal",
+      "col": 1,
+      "type": "backend",
+      "label": "voice-agent",
+      "sublabel": "a mesma função"
+    },
+    {
+      "id": "funil",
+      "lane": "dados",
+      "col": 1,
+      "type": "database",
+      "label": "janela_pos_venda_dias",
+      "sublabel": "ausente ou 0 = desligada"
+    },
+    {
+      "id": "nascimento",
+      "lane": "regra",
+      "col": 2,
+      "type": "backend",
+      "label": "garantirLeadDaConversa",
+      "sublabel": "venda_recente"
+    },
+    {
+      "id": "funcao",
+      "lane": "regra",
+      "col": 2,
+      "type": "database",
+      "label": "fn_nascer_lead_da_conversa",
+      "sublabel": "trava da corrida"
+    },
+    {
+      "id": "atividade",
+      "lane": "dados",
+      "col": 3,
+      "type": "database",
+      "label": "cliente_voltou_apos_venda",
+      "sublabel": "no lead ganho"
+    },
+    {
+      "id": "card",
+      "lane": "tela",
+      "col": 4,
+      "type": "frontend",
+      "label": "Voltou a escrever",
+      "sublabel": "card ganho"
+    },
+    {
+      "id": "retomar",
+      "lane": "tela",
+      "col": 5,
+      "type": "backend",
+      "label": "POST /leads/{id}/retomar",
+      "sublabel": "oportunidade nova à mão"
+    }
+  ],
+  "edges": [
+    { "from": "mensagem", "to": "nascimento", "label": "inbound" },
+    { "from": "voz", "to": "nascimento", "label": "ligação" },
+    { "from": "funil", "to": "nascimento", "label": "N dias, ou desligada" },
+    { "from": "nascimento", "to": "funcao", "label": "só se for criar" },
+    { "from": "funcao", "to": "funil", "label": "relê a mesma chave" },
+    { "from": "nascimento", "to": "atividade", "label": "no máximo uma a cada 6 h" },
+    { "from": "atividade", "to": "card", "label": "quadro lê a atividade" },
+    { "from": "card", "to": "retomar", "label": "Abrir nova oportunidade" },
+    { "from": "retomar", "to": "card", "label": "ganho intacto, card novo" }
+  ]
+}

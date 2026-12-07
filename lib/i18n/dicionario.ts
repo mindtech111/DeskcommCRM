@@ -8727,6 +8727,21 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Contacts: vocabulário da timeline (lib/leads/activity-vocabulary.ts) ───
   "Entrou no funil": { es: "Entró al embudo" },
+  "Voltou a escrever": { es: "Volvió a escribir" },
+  "Cliente voltou a escrever após a venda": {
+    es: "El cliente volvió a escribir después de la venta",
+  },
+  "Abrir nova oportunidade": { es: "Abrir una nueva oportunidad" },
+  "Dias depois da venda sem abrir card novo": {
+    es: "Días después de la venta sin abrir una tarjeta nueva",
+  },
+  "Zero ou vazio mantém o de hoje: depois da venda, uma mensagem nova abre um card novo. Um número de dias segura esse card — quem volta a escrever nesse prazo não vira card duplicado, e o card ganho avisa.":
+    {
+      es: "Cero o vacío deja todo como hoy: después de la venta, un mensaje nuevo abre una tarjeta nueva. Un número de días retiene esa tarjeta: quien vuelve a escribir en ese plazo no se duplica, y la tarjeta ganada avisa.",
+    },
+  "Use um número inteiro de dias, de 0 a 3650, ou deixe vazio para desligar.": {
+    es: "Use un número entero de días, de 0 a 3650, o déjelo vacío para desactivar.",
+  },
   "primeira mensagem recebida no WhatsApp": { es: "primer mensaje recibido en WhatsApp" },
   "primeira mensagem enviada pelo celular": { es: "primer mensaje enviado desde el celular" },
   "primeira mensagem recebida no Instagram": { es: "primer mensaje recibido en Instagram" },

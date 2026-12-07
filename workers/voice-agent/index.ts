@@ -217,7 +217,13 @@ export async function handleStasisStart(event: AriEvent) {
         origem: { rotulo: "telefone", source: "voip", motivo: "primeira ligação recebida" },
       });
       if (!nascimento.criado) {
-        console.info(`[voice-agent] lead não criado para ${callerNumber}: ${nascimento.motivo}`);
+        // `venda_recente` é o ganho que segue valendo: a ligação não abre
+        // card, e o id é o do negócio ganho — o mesmo desfecho da mensagem.
+        const ganho =
+          nascimento.motivo === "venda_recente" ? ` lead=${nascimento.leadId}` : "";
+        console.info(
+          `[voice-agent] lead não criado para ${callerNumber}: ${nascimento.motivo}${ganho}`,
+        );
       }
     } catch (err) {
       console.error(`[voice-agent] falha ao garantir lead da chamada de ${callerNumber}:`, err);

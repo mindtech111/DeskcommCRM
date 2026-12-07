@@ -26,6 +26,8 @@ import {
 import type { LeadCandidate } from "@/lib/leads/active-lead";
 import { anexarDadosDoContato, type LinhaDoContatoNoQuadro } from "@/lib/kanban/dados-do-contato";
 import { anexarTarefasAosNegocios, type LinhaDaTarefaNoQuadro } from "@/lib/kanban/tarefas-no-quadro";
+import { TIPO_CLIENTE_VOLTOU_APOS_VENDA } from "@/lib/leads/activity-vocabulary";
+import { inicioDaJanela, janelaPosVendaDias } from "@/lib/leads/janela-pos-venda";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
@@ -475,6 +477,46 @@ async function withTarefas(
   };
 }
 
+/**
+ * Marca o card GANHO que tem a atividade "voltou a escrever" ainda dentro
+ * da janela do funil. Funil com a janela desligada (ausente ou 0) não
+ * consulta: o quadro de quem não ligou isto não paga a ida a mais.
+ *
+ * Só negócios ganhos entram na consulta. Aberto e perdido não mostram o
+ * marcador — perdido que escreve de novo abre card, que é o desenho de
+ * sempre, e não há aviso para pendurar.
+ */
+async function withVoltaAposVenda(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  pipelineSettings: unknown,
+  leads: Lead[],
+): Promise<{ leads: Lead[]; error: string | null }> {
+  const dias = janelaPosVendaDias(pipelineSettings);
+  const ganhos = leads.filter((l) => l.status === "won").map((l) => l.id);
+  if (dias <= 0 || ganhos.length === 0) return { leads, error: null };
+
+  const { data, error } = await buscaEmLotes(ganhos, (lote) =>
+    supabase
+      .from("crm_lead_activities")
+      .select("lead_id")
+      .eq("organization_id", organizationId)
+      .eq("type", TIPO_CLIENTE_VOLTOU_APOS_VENDA)
+      .gt("performed_at", inicioDaJanela(dias))
+      .in("lead_id", lote),
+  );
+  if (error) return { leads, error: error.message };
+
+  const ids = new Set(
+    ((data ?? []) as Array<{ lead_id: string }>).map((linha) => linha.lead_id),
+  );
+  if (ids.size === 0) return { leads, error: null };
+  return {
+    leads: leads.map((lead) => (ids.has(lead.id) ? { ...lead, voltou_a_escrever: true } : lead)),
+    error: null,
+  };
+}
+
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { id: pipelineId } = await ctx.params;
@@ -563,11 +605,9 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", leadsComScore.error, 500, { requestId });
   }
 
-  // As tarefas entram NO MEIO da cadeia, e não no fim: a resposta continua
-  // saindo de `withMarcadoresDoContato`, a última etapa que as cercas do quadro
-  // vigiam (`kanban-atalho-conversa`, `funil-mostra-dados-do-cliente`,
-  // `funil-filtro-de-tag-le-as-duas-caixas`). A ordem não muda o resultado: cada
-  // etapa só acrescenta o próprio campo ao lead.
+  // As tarefas entram NO MEIO da cadeia. Quem vem depois (conversa,
+  // marcadores, volta pós-venda) só acrescenta o próprio campo. A resposta
+  // sai da última etapa.
   const leadsComTarefas = await withTarefas(
     supabase,
     (pipeline as Pipeline).organization_id,
@@ -595,10 +635,20 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", leadsComMarcadores.error, 500, { requestId });
   }
 
+  const leadsComVolta = await withVoltaAposVenda(
+    supabase,
+    (pipeline as Pipeline).organization_id,
+    (pipeline as Pipeline).settings,
+    leadsComMarcadores.leads,
+  );
+  if (leadsComVolta.error) {
+    return fail("internal_error", leadsComVolta.error, 500, { requestId });
+  }
+
   const board: BoardData = {
     pipeline: pipeline as Pipeline,
     stages: (stages ?? []) as Stage[],
-    leads: leadsComMarcadores.leads,
+    leads: leadsComVolta.leads,
   };
 
   return ok(board, { requestId });

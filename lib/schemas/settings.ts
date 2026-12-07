@@ -287,6 +287,19 @@ export const pipelineConfigPatchSchema = z.object({
   reabertura: z.enum(["mesmo_registro", "novo_negocio"]).optional(),
   /** O que a retomada copia da origem; ausente é o piso (`custom_fields` e tags). */
   reabertura_campos: z.array(z.enum(CAMPOS_COPIAVEIS_NA_RETOMADA)).max(8).optional(),
+  /**
+   * Dias depois de um GANHO em que uma mensagem nova NÃO abre card neste funil.
+   *
+   * Ausente ou `0` é DESLIGADO — o comportamento de sempre: ganho ou perdido e
+   * a pessoa volta a escrever, nasce outro card. Quem lê é
+   * `janelaPosVendaDias` (`lib/leads/janela-pos-venda.ts`), a mesma régua da
+   * função `fn_nascer_lead_da_conversa`. O teto 3650 é o que o SQL também
+   * aceita (`between 1 and 3650`); acima disso os dois tratam como desligado.
+   *
+   * Não liga dado nenhum: o 14 da jornada do paciente é escolha de quem
+   * configura o funil, depois, pela tela.
+   */
+  janela_pos_venda_dias: z.number().int().min(0).max(3650).optional(),
 });
 export type PipelineConfigPatch = z.infer<typeof pipelineConfigPatchSchema>;
 

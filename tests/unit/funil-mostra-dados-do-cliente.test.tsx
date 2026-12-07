@@ -271,9 +271,10 @@ describe("a fiação — quem usa a regra a chama", () => {
     expect(etapa, "anexarDadosDoContato não é chamada na etapa").toMatch(
       /anexarDadosDoContato\(\s*leadsDoQuadro,\s*linhas\s*\)/,
     );
-    // sem etapa nova na cadeia: `funil-filtro-de-tag-le-as-duas-caixas` e
-    // `kanban-atalho-conversa` vigiam withConversas → withMarcadoresDoContato → resposta
-    expect(rota).toMatch(/leads:\s*leadsComMarcadores\.leads/);
+    // A volta pós-venda entra DEPOIS dos marcadores. O dado do contato precisa
+    // chegar nela, e a resposta sai da última etapa.
+    expect(rota).toMatch(/withVoltaAposVenda\(\s*supabase,[\s\S]*?leadsComMarcadores\.leads/);
+    expect(rota).toMatch(/leads:\s*leadsComVolta\.leads/);
   });
 
   it("o card e o dossiê renderizam os componentes novos", () => {

@@ -127,21 +127,22 @@ describe("o elo que some sem barulho", () => {
     // caso só olhava a chamada e o sabote passou.
     //
     // A resposta não sai mais direto de `withConversas`: a cadeia é
-    // withConversas → withMarcadoresDoContato → resposta. Exigir o texto
-    // `leads: leadsComConversa.leads` reprovava quem acrescentava uma etapa
-    // CERTA depois dela; o que importa é o resultado dela alimentar a próxima,
-    // e a resposta sair da última.
-    expect(
-      fonte,
-      "o resultado de withConversas não alimenta withMarcadoresDoContato (cadeia: withConversas → withMarcadoresDoContato → resposta)",
-    ).toMatch(/withMarcadoresDoContato\(\s*supabase,[\s\S]*?leadsComConversa\.leads/);
-    expect(
-      fonte,
-      "a resposta não sai da última etapa (cadeia: withConversas → withMarcadoresDoContato → resposta)",
-    ).toMatch(/leads:\s*leadsComMarcadores\.leads/);
+    // withConversas → withMarcadoresDoContato → withVoltaAposVenda → resposta.
+    // Exigir o texto `leads: leadsComConversa.leads` reprovava quem acrescentava
+    // uma etapa CERTA depois dela; o que importa é o resultado dela alimentar a
+    // próxima, e a resposta sair da última.
+    expect(fonte, "o resultado de withConversas não alimenta withMarcadoresDoContato").toMatch(
+      /withMarcadoresDoContato\(\s*supabase,[\s\S]*?leadsComConversa\.leads/,
+    );
+    expect(fonte, "o resultado de withMarcadoresDoContato não alimenta withVoltaAposVenda").toMatch(
+      /withVoltaAposVenda\(\s*supabase,[\s\S]*?leadsComMarcadores\.leads/,
+    );
+    expect(fonte, "a resposta não sai da última etapa (withVoltaAposVenda)").toMatch(
+      /leads:\s*leadsComVolta\.leads/,
+    );
   });
 
-  it("contato SEM conversa sai como `null`, não ausente — senão \"Abrir conversa\" nunca aparece (#1993)", () => {
+  it('contato SEM conversa sai como `null`, não ausente — senão "Abrir conversa" nunca aparece (#1993)', () => {
     // O slot e o dossiê só pintam a ação com `conversa === null`; `undefined` é
     // "ainda não carregou" e fica mudo. A primeira versão do #2207 testava o
     // componente com `conversa={null}` direto, um valor que a rota não produzia:

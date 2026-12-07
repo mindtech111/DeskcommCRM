@@ -14,6 +14,7 @@ import { ScoreSlot } from "./ScoreSlot";
 import { OwnerBadge } from "./OwnerBadge";
 import { ContatoNoCard } from "./ContatoNoCard";
 import { TarefasNoCard } from "./TarefasNoCard";
+import { VoltouAEscrever } from "./VoltouAEscrever";
 
 /** Os dois gestos de seleção que o card sabe relatar. */
 export type GestoDeSelecao = "alterna" | "intervalo";
@@ -241,6 +242,12 @@ export function KanbanCard({
             </div>
             <KanbanCardActions lead={lead} pipelineId={pipelineId} />
           </div>
+
+          {/* Só no ganho, e só quando a atividade recente existe. Some por
+              inteiro nos outros cards — a faixa não reserva altura vazia. */}
+          {lead.status === "won" && lead.voltou_a_escrever ? (
+            <VoltouAEscrever leadId={lead.id} pipelineId={pipelineId} />
+          ) : null}
 
           {/* ② valor — altura reservada mesmo sem valor, senão o card encolhe. */}
           <p
