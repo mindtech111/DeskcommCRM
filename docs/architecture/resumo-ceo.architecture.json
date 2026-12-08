@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Resumo diário do CEO",
+    "subtitle": "E-mail de segunda a sexta, opt-in, só agregados",
+    "output": "resumo-ceo.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "relogio", "label": "Relógio" },
+    { "id": "servidor", "label": "Servidor" },
+    { "id": "banco", "label": "Persistência" },
+    { "id": "pessoa", "label": "Quem recebe" }
+  ],
+  "mainPath": ["cron", "funcao", "email", "descadastro", "lista"],
+  "nodes": [
+    {
+      "id": "cron",
+      "lane": "relogio",
+      "col": 1,
+      "type": "service",
+      "label": "scheduler 09:00 UTC seg–sex → /api/v1/cron/resumo-ceo"
+    },
+    {
+      "id": "lista",
+      "lane": "banco",
+      "col": 2,
+      "type": "database",
+      "label": "painel_metas.resumo_ceo_emails"
+    },
+    {
+      "id": "funcao",
+      "lane": "banco",
+      "col": 2,
+      "type": "database",
+      "label": "fn_resumo_ceo + fn_dashboard_comercial"
+    },
+    {
+      "id": "email",
+      "lane": "servidor",
+      "col": 3,
+      "type": "service",
+      "label": "lib/email/roteador (Resend ou SMTP)"
+    },
+    {
+      "id": "caixa",
+      "lane": "pessoa",
+      "col": 4,
+      "type": "external",
+      "label": "Caixa do destinatário"
+    },
+    {
+      "id": "descadastro",
+      "lane": "pessoa",
+      "col": 4,
+      "type": "frontend",
+      "label": "GET/POST /resumo-ceo/descadastro"
+    },
+    {
+      "id": "auditoria",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "api_audit_log resumo_ceo.enviado / descadastrado"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "from": "cron", "to": "lista", "label": "lista vazia não envia" },
+    {
+      "id": "e2",
+      "from": "cron",
+      "to": "funcao",
+      "label": "agregados do dia anterior; segunda cobre o fim de semana"
+    },
+    { "id": "e3", "from": "funcao", "to": "email", "label": "HTML sem nome, telefone ou mensagem" },
+    {
+      "id": "e4",
+      "from": "email",
+      "to": "caixa",
+      "label": "um e-mail por destinatário, com List-Unsubscribe"
+    },
+    { "id": "e5", "from": "caixa", "to": "descadastro", "label": "link assinado; GET só confirma" },
+    { "id": "e6", "from": "descadastro", "to": "lista", "label": "POST tira o e-mail" },
+    { "id": "e7", "from": "email", "to": "auditoria", "label": "só quando houve entrega" },
+    { "id": "e8", "from": "descadastro", "to": "auditoria", "label": "só quando a lista mudou" }
+  ]
+}

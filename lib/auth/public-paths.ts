@@ -200,6 +200,13 @@ export const PUBLIC_PATHS: RegExp[] = [
   // dois nomes de propósito: `/^\/legal/` deixaria qualquer sub-path futuro
   // nascer público de carona.
   /^\/legal\/(terms|privacy)$/,
+  // Descadastro do resumo do CEO. Quem chega é o NAVEGADOR a partir do cliente
+  // de e-mail — navegação de outro site, onde o cookie de sessão
+  // (sameSite=strict) não viaja. Sem esta linha o proxy manda para o login e
+  // o botão de confirmar nunca aparece. A identidade é o token HMAC na query,
+  // conferido dentro da rota; GET não remove ninguém. Âncorado com $: um
+  // sub-path futuro não nasce público de carona.
+  /^\/resumo-ceo\/descadastro$/,
 ];
 
 export function isPublicPath(pathname: string): boolean {
