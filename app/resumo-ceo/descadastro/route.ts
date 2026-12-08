@@ -9,8 +9,9 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-import { audit } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { audit } from "@/lib/audit";
+import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { logger } from "@/lib/logger";
 import { semEsteEmail } from "@/lib/resumo-ceo/lista";
 import { segredoDoResumo, verificarDescadastro } from "@/lib/resumo-ceo/token";
@@ -36,11 +37,6 @@ function html(titulo: string, corpo: string, status: number): Response {
   return new Response(pagina, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
-function ipDe(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return fwd && fwd.length > 0 ? fwd : "local";
-}
-
 export async function GET(req: NextRequest): Promise<Response> {
   const token = new URL(req.url).searchParams.get("t") ?? "";
   const segredo = segredoDoResumo();
@@ -62,7 +58,11 @@ export async function GET(req: NextRequest): Promise<Response> {
 
 export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const limite = await checkRateLimit(`resumo-ceo-descadastro:${ipDe(req)}`, 10, 600);
+  const limite = await checkRateLimit(
+    `resumo-ceo-descadastro:${ipDoCliente(req.headers) ?? "sem-proxy"}`,
+    10,
+    600,
+  );
   if (!limite.allowed) {
     return html("Muitas tentativas", "<p>Espere alguns minutos e abra o link de novo.</p>", 429);
   }
