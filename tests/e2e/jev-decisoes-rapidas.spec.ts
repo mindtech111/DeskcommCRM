@@ -147,7 +147,9 @@ test.describe("Jev — decisões rápidas, pela tela", () => {
     await test.step("acha o Jev pela busca, e Provedores pelo menu", async () => {
       // Ninguém procura "Provedores" quando ouviu falar do Jev.
       await page.keyboard.press("ControlOrMeta+k");
-      await page.getByRole("combobox").fill("jev");
+      // A caixa de entrada também tem combobox (número e atendente). Sem o nome,
+      // o Playwright recusa clicar — strict mode — em vez de escolher a busca.
+      await page.getByRole("combobox", { name: /Buscar por nome, objetivo ou função/ }).fill("jev");
       await page.getByRole("option", { name: /Provedores/ }).click();
       await page.waitForURL(/\/app\/ai\/providers/);
       await expect(page.getByTestId("cartao-do-jev")).toBeVisible({ timeout: 30_000 });
