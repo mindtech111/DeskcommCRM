@@ -90,7 +90,7 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.7.2
+    image: devlikeapro/waha:latest-2026.11.1
     restart: unless-stopped
     ports:
       # 127.0.0.1 e não 0.0.0.0: o dashboard do WAHA está ligado logo abaixo e
@@ -111,6 +111,10 @@ services:
       # Nome EXATO da doc do WAHA (events#hmac-authentication): sem o _KEY ele ignora.
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}
       WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # auto-web busca a revisão viva do WA Web em web.whatsapp.com/sw.js
+      # na subida do contêiner e só a usa se for maior que a embutida
+      # (válido desde o WAHA 2026.8.1; busca que falha fica na embutida).
+      WAHA_NOWEB_WA_VERSION: "${WAHA_NOWEB_WA_VERSION:-auto-web}"
       WAHA_DASHBOARD_ENABLED: "true"
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
     extra_hosts:
