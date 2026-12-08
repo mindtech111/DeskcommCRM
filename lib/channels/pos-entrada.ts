@@ -441,15 +441,28 @@ async function abrirDemanda(admin: Admin, entrada: EntradaDeMensagem): Promise<v
       origem: origemDoNegocioPeloCanal(entrada.canal),
     });
 
-    // Os DOIS desfechos viram log. Sem a linha do "não criou", o silêncio de
+    // Os desfechos viram log. Sem a linha do "não criou", o silêncio de
     // "já existia" e o de "a organização não tem funil configurado" têm a mesma
     // cara — e o segundo é falha de configuração que alguém precisa ver.
-    logger.info(nascimento.criado ? "pos-entrada: lead criado" : "pos-entrada: lead nao criado", {
-      organization_id: entrada.organizationId,
-      conversation_id: entrada.conversationId,
-      origem: entrada.origem,
-      ...(nascimento.criado ? { lead_id: nascimento.leadId } : { motivo: nascimento.motivo }),
-    });
+    // `venda_recente` não é falha: o card ganho segue valendo, e o id dele é
+    // o que a tela marca. O despacho do agente continua — a pessoa escreveu
+    // e a resposta não depende de card novo.
+    if (!nascimento.criado && nascimento.motivo === "venda_recente") {
+      logger.info("pos-entrada: venda recente, sem card novo", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        origem: entrada.origem,
+        motivo: nascimento.motivo,
+        lead_id: nascimento.leadId,
+      });
+    } else {
+      logger.info(nascimento.criado ? "pos-entrada: lead criado" : "pos-entrada: lead nao criado", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        origem: entrada.origem,
+        ...(nascimento.criado ? { lead_id: nascimento.leadId } : { motivo: nascimento.motivo }),
+      });
+    }
   } catch (err) {
     logger.error("pos-entrada: nascimento do lead falhou (a mensagem entra assim mesmo)", {
       organization_id: entrada.organizationId,

@@ -72,6 +72,9 @@ export async function updatePipelineConfig(
   if (parsed.data.reabertura_campos !== undefined) {
     nextSettings.reabertura_campos = parsed.data.reabertura_campos;
   }
+  if (parsed.data.janela_pos_venda_dias !== undefined) {
+    nextSettings.janela_pos_venda_dias = parsed.data.janela_pos_venda_dias;
+  }
 
   const { error } = await supabase
     .from("crm_pipelines")
@@ -93,6 +96,7 @@ export async function updatePipelineConfig(
       won_reasons_count: parsed.data.won_reasons?.length ?? null,
       won_reason_required: parsed.data.won_reason_required ?? null,
       reabertura: parsed.data.reabertura ?? null,
+      janela_pos_venda_dias: parsed.data.janela_pos_venda_dias ?? null,
     },
   });
 

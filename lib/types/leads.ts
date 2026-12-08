@@ -144,6 +144,13 @@ export interface Lead {
    * `lib/kanban/tarefas-no-quadro.ts`.
    */
   tarefas?: ResumoDasTarefas;
+  /**
+   * Derivado (não é coluna): o negócio GANHO tem a atividade
+   * `cliente_voltou_apos_venda` ainda dentro da janela do funil. A rota do
+   * quadro só marca quem está ganho e com a janela ligada. Ausente é "não
+   * voltou" — o card não reserva faixa para um aviso que não existe.
+   */
+  voltou_a_escrever?: boolean;
   created_at: string;
   updated_at: string;
   created_by_user_id: string | null;

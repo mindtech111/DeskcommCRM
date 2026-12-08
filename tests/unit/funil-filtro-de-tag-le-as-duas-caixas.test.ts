@@ -73,7 +73,11 @@ describe("marcadoresDoCard — as duas caixas numa lista só", () => {
   it("une também os marcadores das CONVERSAS do contato (decisão do dono, 19/09)", () => {
     expect(
       marcadoresDoCard(
-        card({ tags: ["recompra"], contact_tags: ["vip"], conversation_tags: ["reclamacao", "vip"] }),
+        card({
+          tags: ["recompra"],
+          contact_tags: ["vip"],
+          conversation_tags: ["reclamacao", "vip"],
+        }),
       ),
     ).toEqual(["recompra", "vip", "reclamacao"]);
   });
@@ -84,8 +88,7 @@ describe("marcadoresDoCard — as duas caixas numa lista só", () => {
 });
 
 describe("applyFilters — filtro por marcador", () => {
-  const filtrar = (leads: Lead[], tag: string) =>
-    applyFilters(leads, { tag }).map((l) => l.id);
+  const filtrar = (leads: Lead[], tag: string) => applyFilters(leads, { tag }).map((l) => l.id);
 
   it("acha o card pelo marcador do CONTATO — o defeito relatado", () => {
     const leads = [
@@ -125,9 +128,10 @@ describe("os pontos de chamada — a regra só vale se quem a usa a chama", () =
     expect(fonte, "withMarcadoresDoContato não é chamada na rota").toMatch(
       /leadsComMarcadores\s*=\s*await withMarcadoresDoContato\(/,
     );
-    expect(fonte, "o resultado de withMarcadoresDoContato não chega à resposta").toMatch(
-      /leads:\s*leadsComMarcadores\.leads/,
+    expect(fonte, "o resultado de withMarcadoresDoContato não alimenta a etapa seguinte").toMatch(
+      /withVoltaAposVenda\(\s*supabase,[\s\S]*?leadsComMarcadores\.leads/,
     );
+    expect(fonte, "a resposta não sai da última etapa").toMatch(/leads:\s*leadsComVolta\.leads/);
   });
 
   it("a consulta de conversas do quadro traz as `tags` e as devolve no card", () => {

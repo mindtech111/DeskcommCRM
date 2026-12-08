@@ -332,7 +332,10 @@ describe("retomada de negócio encerrado (#1538)", () => {
   });
 
   it("funil já ligado abre marcado, e desligar volta a `mesmo_registro`", () => {
-    const ligado: PipelineRow = { ...FUNIL, settings: { ...FUNIL.settings, reabertura: "novo_negocio" } };
+    const ligado: PipelineRow = {
+      ...FUNIL,
+      settings: { ...FUNIL.settings, reabertura: "novo_negocio" },
+    };
     render(<PipelinesClient pipelines={[ligado]} etapas={{}} podeEditarConfig />);
     const caixa = screen.getByLabelText("Negócio encerrado que volta abre um negócio novo");
     expect(caixa).toBeChecked();
@@ -362,7 +365,10 @@ describe("comanda do ganho (#1477)", () => {
   });
 
   it("funil já ligado abre marcado, e desligar grava `false`", () => {
-    const ligado: PipelineRow = { ...FUNIL, settings: { ...FUNIL.settings, comanda_no_ganho: true } };
+    const ligado: PipelineRow = {
+      ...FUNIL,
+      settings: { ...FUNIL.settings, comanda_no_ganho: true },
+    };
     render(<PipelinesClient pipelines={[ligado]} etapas={{}} podeEditarConfig comandaDisponivel />);
     const caixa = screen.getByLabelText(ROTULO);
     expect(caixa).toBeChecked();
@@ -374,7 +380,10 @@ describe("comanda do ganho (#1477)", () => {
   });
 
   it("sem o módulo financeiro (#1907) o interruptor some, e salvar não mexe no valor gravado", () => {
-    const ligado: PipelineRow = { ...FUNIL, settings: { ...FUNIL.settings, comanda_no_ganho: true } };
+    const ligado: PipelineRow = {
+      ...FUNIL,
+      settings: { ...FUNIL.settings, comanda_no_ganho: true },
+    };
     render(<PipelinesClient pipelines={[ligado]} etapas={{}} podeEditarConfig />);
     expect(screen.queryByLabelText(ROTULO)).toBeNull();
 
@@ -384,11 +393,39 @@ describe("comanda do ganho (#1477)", () => {
   });
 });
 
+describe("janela pós-venda", () => {
+  beforeEach(() => vi.mocked(updatePipelineConfig).mockClear());
+  const salvar = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Salvar vocabulário e campos" }));
+  const ROTULO = "Dias depois da venda sem abrir card novo";
+
+  it("nasce vazia e gravar sem número manda 0 — desligado, o comportamento de hoje", () => {
+    render(<PipelinesClient pipelines={[FUNIL]} etapas={{}} podeEditarConfig />);
+    expect(screen.getByLabelText(ROTULO)).toHaveValue(null);
+
+    salvar();
+
+    expect(vi.mocked(updatePipelineConfig).mock.calls.at(-1)![1].janela_pos_venda_dias).toBe(0);
+  });
+
+  it("14 gravado reabre preenchido, e salvar devolve 14", () => {
+    const ligado: PipelineRow = {
+      ...FUNIL,
+      settings: { ...FUNIL.settings, janela_pos_venda_dias: 14 },
+    };
+    render(<PipelinesClient pipelines={[ligado]} etapas={{}} podeEditarConfig />);
+    expect(screen.getByLabelText(ROTULO)).toHaveValue(14);
+
+    salvar();
+
+    expect(vi.mocked(updatePipelineConfig).mock.calls.at(-1)![1].janela_pos_venda_dias).toBe(14);
+  });
+});
+
 describe("escreveMostrarQuando — o item 'ainda não escolhi' não vira valor", () => {
   it("escolher o item vazio do seletor de valor deixa a condição meio montada, e ela não grava", async () => {
-    const { escreveMostrarQuando, normalizaMostrarQuando, SEM_VALOR_DA_CONDICAO } = await import(
-      "./_client"
-    );
+    const { escreveMostrarQuando, normalizaMostrarQuando, SEM_VALOR_DA_CONDICAO } =
+      await import("./_client");
     const meio = escreveMostrarQuando(
       { campo: "tipo", operador: "igual", valor: "Outro" },
       { valor: SEM_VALOR_DA_CONDICAO },

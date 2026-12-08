@@ -190,7 +190,9 @@ test.describe("navegação agrupada", () => {
     // Ninguém procura por "Conexões" quando quer o número oficial da Meta —
     // procura por "oficial". A busca varre a descrição além do rótulo.
     await page.keyboard.press("ControlOrMeta+k");
-    await page.getByRole("combobox").fill("oficial");
+    // A caixa de entrada também tem combobox (filtro de número e de atendente).
+    // Sem o nome, o Playwright recusa quando esses filtros estão na tela.
+    await page.getByRole("combobox", { name: /Buscar por nome/ }).fill("oficial");
     await expect(page.getByRole("option", { name: /Conexões/ })).toBeVisible();
   });
 
@@ -198,7 +200,7 @@ test.describe("navegação agrupada", () => {
     await loginAdmin(page);
 
     await page.keyboard.press("ControlOrMeta+k");
-    const busca = page.getByRole("combobox");
+    const busca = page.getByRole("combobox", { name: /Buscar por nome/ });
     await expect(busca).toBeVisible();
 
     await busca.fill("conhec");

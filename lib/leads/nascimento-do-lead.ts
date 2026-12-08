@@ -55,9 +55,20 @@ import { logger } from "@/lib/logger";
 import { ORIGEM_DO_WHATSAPP } from "@/lib/channels/origem-do-negocio";
 
 import { lerClientePelaAgenda } from "@/lib/contacts/cliente-pela-agenda";
-import { ehIdentificadorTecnico, rotuloDoContato, SEM_NOME } from "@/lib/contacts/rotulo-do-contato";
+import {
+  ehIdentificadorTecnico,
+  rotuloDoContato,
+  SEM_NOME,
+} from "@/lib/contacts/rotulo-do-contato";
 
 import { emitLeadActivity } from "./activity-emitter";
+import { TIPO_CLIENTE_VOLTOU_APOS_VENDA } from "./activity-vocabulary";
+import {
+  HORAS_ENTRE_AVISOS_DE_VOLTA,
+  inicioDaJanela,
+  janelaPosVendaDias,
+  RAZAO_VOLTA_APOS_VENDA,
+} from "./janela-pos-venda";
 
 /**
  * O rótulo que aparece no card do funil quando o lead nasceu de um clique em
@@ -103,6 +114,7 @@ const ORIGEM_PADRAO: OrigemDoNascimento = ORIGEM_DO_WHATSAPP;
  */
 export type MotivoSemLead =
   | "ja_existe" // o contato já tem lead aberto: um por demanda, não um por mensagem
+  | "venda_recente" // ganho neste funil dentro da janela pós-venda: não abre card novo
   | "contato_bloqueado" // pediu para sair; criar oportunidade seria desrespeito registrado
   | "contato_pessoal" // marcado como pessoal (spec 21): não é oportunidade, nunca nasce
   | "sem_funil_de_entrada" // a organização não tem funil padrão — falha de configuração, visível
@@ -111,7 +123,8 @@ export type MotivoSemLead =
 
 export type NascimentoDoLead =
   | { criado: true; leadId: string; pipelineId: string; stageId: string }
-  | { criado: false; motivo: MotivoSemLead; detalhe?: string };
+  | { criado: false; motivo: Exclude<MotivoSemLead, "venda_recente">; detalhe?: string }
+  | { criado: false; motivo: "venda_recente"; leadId: string; detalhe?: string };
 
 export interface DadosDoNascimento {
   organizationId: string;
@@ -182,7 +195,9 @@ export async function funilDeEntrada(
    * doença que este arquivo inteiro existe para curar.
    */
   ehCliente = false,
-): Promise<{ pipelineId: string; stageId: string } | { erro: MotivoSemLead }> {
+): Promise<
+  { pipelineId: string; stageId: string } | { erro: Exclude<MotivoSemLead, "venda_recente"> }
+> {
   if (ehCliente) {
     const { data: funilDeClientes } = await db
       .from("crm_pipelines")
@@ -229,7 +244,9 @@ async function destinoDaCampanha(
   organizationId: string,
   pipelineId: string,
   stageId: string | null,
-): Promise<{ pipelineId: string; stageId: string } | { erro: MotivoSemLead }> {
+): Promise<
+  { pipelineId: string; stageId: string } | { erro: Exclude<MotivoSemLead, "venda_recente"> }
+> {
   if (stageId) return { pipelineId, stageId };
   const { data: etapa } = await db
     .from("crm_stages")
@@ -247,13 +264,126 @@ async function destinoDaCampanha(
 }
 
 /**
+ * GANHO recente no funil de destino, se a janela deste funil estiver ligada.
+ *
+ * Falha de leitura devolve "segue" — não nascer é a pessoa sumir, e uma
+ * consulta que falhou não é prova de venda recente. O padrão desligado
+ * também devolve "segue", sem a consulta do ganho.
+ */
+async function vendaRecenteNoFunil(
+  db: SupabaseClient,
+  organizationId: string,
+  contactId: string,
+  pipelineId: string,
+): Promise<{ id: string } | "segue"> {
+  const { data: funil, error: erroFunil } = await db
+    .from("crm_pipelines")
+    .select("settings")
+    .eq("organization_id", organizationId)
+    .eq("id", pipelineId)
+    .maybeSingle();
+  if (erroFunil) {
+    logger.warn("nascimento-do-lead: janela pós-venda não lida", {
+      organization_id: organizationId,
+      pipeline_id: pipelineId,
+      error: erroFunil.message.slice(0, 120),
+    });
+    return "segue";
+  }
+
+  const dias = janelaPosVendaDias((funil as { settings?: unknown } | null)?.settings);
+  if (dias <= 0) return "segue";
+
+  const { data: ganho, error } = await db
+    .from("crm_leads")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("contact_id", contactId)
+    .eq("pipeline_id", pipelineId)
+    .eq("status", "won")
+    .gt("closed_at", inicioDaJanela(dias))
+    .order("closed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn("nascimento-do-lead: ganho recente não lido", {
+      organization_id: organizationId,
+      pipeline_id: pipelineId,
+      error: error.message.slice(0, 120),
+    });
+    return "segue";
+  }
+  const id = (ganho as { id?: string } | null)?.id;
+  return id ? { id } : "segue";
+}
+
+/**
+ * Uma linha no ganho, no máximo a cada algumas horas. A segunda mensagem
+ * da mesma volta não reabre card e também não empilha a timeline.
+ *
+ * Falha aqui não cria o card: a pessoa já tem o ganho, e o aviso é o que
+ * a tela lê. Sem a linha, o marcador não aparece até a próxima mensagem
+ * fora da deduplicação.
+ */
+async function registrarVoltaAposVenda(
+  db: SupabaseClient,
+  dados: DadosDoNascimento,
+  leadGanhoId: string,
+): Promise<void> {
+  const desde = new Date(Date.now() - HORAS_ENTRE_AVISOS_DE_VOLTA * 60 * 60 * 1000).toISOString();
+  const { data: recente, error } = await db
+    .from("crm_lead_activities")
+    .select("id")
+    .eq("organization_id", dados.organizationId)
+    .eq("lead_id", leadGanhoId)
+    .eq("type", TIPO_CLIENTE_VOLTOU_APOS_VENDA)
+    .gte("performed_at", desde)
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.warn("nascimento-do-lead: dedup da volta pós-venda falhou", {
+      organization_id: dados.organizationId,
+      lead_id: leadGanhoId,
+      error: error.message.slice(0, 120),
+    });
+    return;
+  }
+  if (recente) return;
+
+  const registro = await emitLeadActivity(db, {
+    organizationId: dados.organizationId,
+    leadId: leadGanhoId,
+    contactId: dados.contactId,
+    type: TIPO_CLIENTE_VOLTOU_APOS_VENDA,
+    sourceModule: "canal.ingest",
+    sourceId: dados.conversationId,
+    actor: { type: "webhook_source", id: "canal-inbound" },
+    reason: RAZAO_VOLTA_APOS_VENDA,
+    payload: { conversation_id: dados.conversationId },
+  });
+  if (!registro.ok) {
+    logger.warn("nascimento-do-lead: volta pós-venda não registrada", {
+      organization_id: dados.organizationId,
+      lead_id: leadGanhoId,
+      error: registro.error?.slice(0, 120),
+    });
+  }
+}
+
+/**
  * Garante que a conversa tenha um lead. Idempotente por contato: chamar de novo
  * não cria um segundo card.
  *
  * **Um lead por DEMANDA, não por mensagem.** Enquanto houver lead aberto para o
- * contato, novas mensagens alimentam o que já existe. Quando ele fecha (ganho ou
- * perdido) e a pessoa volta a escrever, nasce outro — que é o comportamento
- * certo: é uma demanda nova.
+ * contato, novas mensagens alimentam o que já existe. Quando ele fecha e a
+ * pessoa volta a escrever, nasce outro — demanda nova.
+ *
+ * A exceção é opt-in por funil (`settings.janela_pos_venda_dias`). Ausente ou
+ * 0 não muda nada. Ligada, um GANHO no mesmo funil de destino, fechado há
+ * menos de N dias, não abre card: a volta fica registrada naquele ganho
+ * (`venda_recente`). Perdido continua abrindo card. Formulário, landing e o
+ * WhatsApp enviado pelo celular não passam por esta exceção — o celular já
+ * recusa qualquer contato que já teve lead, antes de chegar aqui.
  */
 export async function garantirLeadDaConversa(
   db: SupabaseClient,
@@ -273,7 +403,9 @@ export async function garantirLeadDaConversa(
     // `first_service_at` viaja no select que JÁ existe: decidir o funil não custa
     // uma consulta a mais no caminho quente da ingestão. É por isso que o fato
     // mora numa coluna de `contacts`, e não é derivado da agenda a cada inbound.
-    .select("is_blocked,is_personal,display_name,name,phone_number,source,source_metadata,first_service_at")
+    .select(
+      "is_blocked,is_personal,display_name,name,phone_number,source,source_metadata,first_service_at",
+    )
     .eq("organization_id", organizationId)
     .eq("id", contactId)
     .maybeSingle();
@@ -324,6 +456,17 @@ export async function garantirLeadDaConversa(
       )
     : await funilDeEntrada(db, organizationId, ehCliente);
   if ("erro" in destino) return { criado: false, motivo: destino.erro };
+
+  // 3b · ganho recente NESTE funil, só com a janela ligada.
+  //
+  // Depois do destino de propósito: a janela é do funil para onde o card
+  // iria nascer, não de qualquer ganho do contato. Ganho em outro funil,
+  // perdido, e funil com a chave ausente ou 0 seguem para o passo 4.
+  const ganhoRecente = await vendaRecenteNoFunil(db, organizationId, contactId, destino.pipelineId);
+  if (ganhoRecente !== "segue") {
+    await registrarVoltaAposVenda(db, dados, ganhoRecente.id);
+    return { criado: false, motivo: "venda_recente", leadId: ganhoRecente.id };
+  }
 
   // 4 · o card.
   //

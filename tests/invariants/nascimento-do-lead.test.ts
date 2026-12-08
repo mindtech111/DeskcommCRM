@@ -44,6 +44,8 @@ const ORG_SEM_FUNIL = "1ead7e00-0000-4000-8000-000000000002";
 const ORG_SO_FECHADAS = "1ead7e00-0000-4000-8000-000000000003";
 /** Org com etapa de GANHO na posição 0 — a armadilha do §6. */
 const ORG_GANHO_PRIMEIRO = "1ead7e00-0000-4000-8000-000000000004";
+/** Org da janela pós-venda — não mexe no funil das outras, que provam o padrão. */
+const ORG_JANELA = "1ead7e00-0000-4000-8000-000000000005";
 
 const CONVERSA = "1ead7e00-0000-4000-8000-00000000c001";
 
@@ -68,6 +70,7 @@ beforeAll(async () => {
   await criarOrg(ORG_SEM_FUNIL, "org-nascimento-sem-funil");
   await criarOrg(ORG_SO_FECHADAS, "org-nascimento-so-fechadas");
   await criarOrg(ORG_GANHO_PRIMEIRO, "org-nascimento-ganho-primeiro");
+  await criarOrg(ORG_JANELA, "org-nascimento-janela");
 
   // ORG_SEM_FUNIL: apaga o que o trigger semeou. Um tenant que arquivou ou
   // apagou o funil padrão chega neste estado sem fazer nada de errado.
@@ -100,7 +103,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query("delete from organizations where id = any($1)", [
-    [ORG_VIVA, ORG_SEM_FUNIL, ORG_SO_FECHADAS, ORG_GANHO_PRIMEIRO],
+    [ORG_VIVA, ORG_SEM_FUNIL, ORG_SO_FECHADAS, ORG_GANHO_PRIMEIRO, ORG_JANELA],
   ]);
   await pool.end();
 });
@@ -211,9 +214,10 @@ describe("o lead NASCE", () => {
     });
     expect(r.criado).toBe(true);
     if (!r.criado) return;
-    const { rows } = await pool.query<{ title: string }>("select title from crm_leads where id = $1", [
-      r.leadId,
-    ]);
+    const { rows } = await pool.query<{ title: string }>(
+      "select title from crm_leads where id = $1",
+      [r.leadId],
+    );
     expect(rows[0]!.title).toBe("Conhecido Andrade");
   });
 
@@ -222,7 +226,9 @@ describe("o lead NASCE", () => {
     // `Contato 543134@lid` gravado. Sem a guarda, o kanban — que hoje está
     // limpo — receberia o resíduo no primeiro card.
     const contato = await criarContato(ORG_VIVA, "Contato 543134@lid");
-    await pool.query("update contacts set phone_number = '+5531955554444' where id = $1", [contato]);
+    await pool.query("update contacts set phone_number = '+5531955554444' where id = $1", [
+      contato,
+    ]);
     const r = await garantirLeadDaConversa(db, {
       organizationId: ORG_VIVA,
       contactId: contato,
@@ -231,9 +237,10 @@ describe("o lead NASCE", () => {
     });
     expect(r.criado).toBe(true);
     if (!r.criado) return;
-    const { rows } = await pool.query<{ title: string }>("select title from crm_leads where id = $1", [
-      r.leadId,
-    ]);
+    const { rows } = await pool.query<{ title: string }>(
+      "select title from crm_leads where id = $1",
+      [r.leadId],
+    );
     expect(rows[0]!.title).not.toMatch(/@lid|@c\.us/);
     // Cai no telefone, que é informação útil — melhor que "Sem nome".
     expect(rows[0]!.title).toBe("+5531955554444");
@@ -250,9 +257,10 @@ describe("o lead NASCE", () => {
     expect(r.criado).toBe(true);
     if (!r.criado) return;
 
-    const { rows } = await pool.query<{ title: string }>("select title from crm_leads where id = $1", [
-      r.leadId,
-    ]);
+    const { rows } = await pool.query<{ title: string }>(
+      "select title from crm_leads where id = $1",
+      [r.leadId],
+    );
     expect(rows[0]!.title).toBe("Novo contato pelo WhatsApp");
   });
 });
@@ -295,10 +303,9 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
     expect(primeira.criado).toBe(true);
     if (!primeira.criado) return;
 
-    await pool.query(
-      "update crm_leads set status = 'won', closed_at = now() where id = $1",
-      [primeira.leadId],
-    );
+    await pool.query("update crm_leads set status = 'won', closed_at = now() where id = $1", [
+      primeira.leadId,
+    ]);
 
     const segunda = await garantirLeadDaConversa(db, dados);
     // Sem o filtro `status='open'`, este caso devolveria `ja_existe` — é ele que
@@ -310,6 +317,225 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
       [contato],
     );
     expect(rows[0]!.n).toBe("2");
+  });
+});
+
+describe("janela pós-venda — só quando o funil pede", () => {
+  async function funilPadrao(): Promise<{ id: string; etapa: string }> {
+    const { rows } = await pool.query<{ id: string; etapa: string }>(
+      `select p.id, s.id as etapa
+         from crm_pipelines p
+         join crm_stages s on s.pipeline_id = p.id
+        where p.organization_id = $1 and p.is_default = true
+          and s.is_won = false and s.is_lost = false
+        order by s.position asc
+        limit 1`,
+      [ORG_JANELA],
+    );
+    return rows[0]!;
+  }
+
+  async function definirJanela(dias: number | null): Promise<void> {
+    if (dias == null) {
+      await pool.query(
+        `update crm_pipelines
+            set settings = settings - 'janela_pos_venda_dias'
+          where organization_id = $1 and is_default = true`,
+        [ORG_JANELA],
+      );
+      return;
+    }
+    await pool.query(
+      `update crm_pipelines
+          set settings = settings || jsonb_build_object('janela_pos_venda_dias', $2::int)
+        where organization_id = $1 and is_default = true`,
+      [ORG_JANELA, dias],
+    );
+  }
+
+  async function fechar(leadId: string, status: "won" | "lost", haDias: number): Promise<void> {
+    await pool.query(
+      `update crm_leads
+          set status = $2,
+              closed_at = now() - ($3::int * interval '1 day'),
+              lost_reason = case when $2 = 'lost' then 'other' else null end
+        where id = $1`,
+      [leadId, status, haDias],
+    );
+  }
+
+  async function contar(contato: string): Promise<number> {
+    const { rows } = await pool.query<{ n: string }>(
+      "select count(*) as n from crm_leads where organization_id = $1 and contact_id = $2",
+      [ORG_JANELA, contato],
+    );
+    return Number(rows[0]!.n);
+  }
+
+  function dados(contato: string, nome: string) {
+    return {
+      organizationId: ORG_JANELA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: nome,
+    };
+  }
+
+  it("desligada (ausente e 0): ganho de ontem ainda abre card novo", async () => {
+    for (const dias of [null, 0] as const) {
+      await definirJanela(dias);
+      const contato = await criarContato(ORG_JANELA, dias == null ? "Ausente Dias" : "Zero Dias");
+      const primeira = await garantirLeadDaConversa(db, dados(contato, "X"));
+      expect(primeira.criado).toBe(true);
+      if (!primeira.criado) return;
+      await fechar(primeira.leadId, "won", 1);
+      const segunda = await garantirLeadDaConversa(db, dados(contato, "X"));
+      expect(segunda.criado, `janela ${String(dias)} não pode segurar o card`).toBe(true);
+      expect(await contar(contato)).toBe(2);
+    }
+  });
+
+  it("ganho dentro da janela: sem lead novo, com a atividade no ganho, e a segunda mensagem não duplica o aviso", async () => {
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Dentro da Janela");
+    const primeira = await garantirLeadDaConversa(db, dados(contato, "Dentro da Janela"));
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+    await fechar(primeira.leadId, "won", 1);
+
+    const segunda = await garantirLeadDaConversa(db, dados(contato, "Dentro da Janela"));
+    if (segunda.criado) {
+      expect(segunda.criado).toBe(false);
+      return;
+    }
+    expect(segunda.motivo).toBe("venda_recente");
+    if (segunda.motivo !== "venda_recente") return;
+    expect(segunda.leadId).toBe(primeira.leadId);
+    expect(await contar(contato)).toBe(1);
+
+    const { rows } = await pool.query<{ type: string; reason: string }>(
+      `select type, reason from crm_lead_activities
+        where lead_id = $1 and type = 'cliente_voltou_apos_venda'`,
+      [primeira.leadId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.reason).toBe("Cliente voltou a escrever após a venda");
+
+    const terceira = await garantirLeadDaConversa(db, dados(contato, "Dentro da Janela"));
+    expect(terceira.criado).toBe(false);
+    const { rows: avisos } = await pool.query<{ n: string }>(
+      `select count(*) as n from crm_lead_activities
+        where lead_id = $1 and type = 'cliente_voltou_apos_venda'`,
+      [primeira.leadId],
+    );
+    expect(avisos[0]!.n, "a mensagem seguinte não empilha a timeline").toBe("1");
+    expect(await contar(contato)).toBe(1);
+  });
+
+  it("aviso com mais de algumas horas volta a ser gravado, ainda sem card novo", async () => {
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Aviso Velho");
+    const primeira = await garantirLeadDaConversa(db, dados(contato, "Aviso Velho"));
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+    await fechar(primeira.leadId, "won", 1);
+    await garantirLeadDaConversa(db, dados(contato, "Aviso Velho"));
+    await pool.query(
+      `update crm_lead_activities
+          set performed_at = now() - interval '7 hours',
+              created_at = now() - interval '7 hours'
+        where lead_id = $1 and type = 'cliente_voltou_apos_venda'`,
+      [primeira.leadId],
+    );
+    const deNovo = await garantirLeadDaConversa(db, dados(contato, "Aviso Velho"));
+    expect(deNovo.criado).toBe(false);
+    const { rows } = await pool.query<{ n: string }>(
+      `select count(*) as n from crm_lead_activities
+        where lead_id = $1 and type = 'cliente_voltou_apos_venda'`,
+      [primeira.leadId],
+    );
+    expect(rows[0]!.n).toBe("2");
+    expect(await contar(contato)).toBe(1);
+  });
+
+  it("ganho fora da janela abre lead novo", async () => {
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Fora da Janela");
+    const primeira = await garantirLeadDaConversa(db, dados(contato, "Fora da Janela"));
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+    await fechar(primeira.leadId, "won", 15);
+    const segunda = await garantirLeadDaConversa(db, dados(contato, "Fora da Janela"));
+    expect(segunda.criado).toBe(true);
+    expect(await contar(contato)).toBe(2);
+  });
+
+  it("ganho em OUTRO funil não segura o card do funil de destino", async () => {
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Outro Funil");
+    const { rows: funil } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, is_default, position)
+       values ($1, 'Outro', 'outro-janela', false, 2000)
+       returning id`,
+      [ORG_JANELA],
+    );
+    const { rows: etapa } = await pool.query<{ id: string }>(
+      `insert into crm_stages (organization_id, pipeline_id, name, slug, position, is_won)
+       values ($1, $2, 'Ganho de lá', 'ganho-la', 0, true)
+       returning id`,
+      [ORG_JANELA, funil[0]!.id],
+    );
+    await pool.query(
+      `insert into crm_leads
+         (organization_id, pipeline_id, stage_id, contact_id, title, status, closed_at, source)
+       values ($1, $2, $3, $4, 'Ganho alhures', 'won', now() - interval '1 day', 'manual')`,
+      [ORG_JANELA, funil[0]!.id, etapa[0]!.id, contato],
+    );
+
+    const nascido = await garantirLeadDaConversa(db, dados(contato, "Outro Funil"));
+    expect(nascido.criado, "ganho em outro funil não é este destino").toBe(true);
+    if (!nascido.criado) return;
+    expect(nascido.pipelineId).not.toBe(funil[0]!.id);
+    expect(await contar(contato)).toBe(2);
+  });
+
+  it("perdido dentro da janela abre lead novo", async () => {
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Perdido Recente");
+    const primeira = await garantirLeadDaConversa(db, dados(contato, "Perdido Recente"));
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+    await fechar(primeira.leadId, "lost", 1);
+    const segunda = await garantirLeadDaConversa(db, dados(contato, "Perdido Recente"));
+    expect(segunda.criado, "perdido continua sendo demanda nova").toBe(true);
+    expect(await contar(contato)).toBe(2);
+  });
+
+  it("a função SQL também recusa o ganho recente, e com a janela desligada cria", async () => {
+    const destino = await funilPadrao();
+    await definirJanela(14);
+    const contato = await criarContato(ORG_JANELA, "Pela Funcao");
+    await pool.query(
+      `insert into crm_leads
+         (organization_id, pipeline_id, stage_id, contact_id, title, status, closed_at, source)
+       values ($1, $2, $3, $4, 'Ganho direto', 'won', now() - interval '1 day', 'manual')`,
+      [ORG_JANELA, destino.id, destino.etapa, contato],
+    );
+
+    const { rows: recusa } = await pool.query<{ id: string | null }>(
+      `select public.fn_nascer_lead_da_conversa($1, $2, $3, $4, 'Nao deve nascer', 'whatsapp') as id`,
+      [ORG_JANELA, contato, destino.id, destino.etapa],
+    );
+    expect(recusa[0]!.id, "a função devolve NULL em vez de criar").toBeNull();
+    expect(await contar(contato)).toBe(1);
+
+    await definirJanela(0);
+    const { rows: cria } = await pool.query<{ id: string | null }>(
+      `select public.fn_nascer_lead_da_conversa($1, $2, $3, $4, 'Agora nasce', 'whatsapp') as id`,
+      [ORG_JANELA, contato, destino.id, destino.etapa],
+    );
+    expect(cria[0]!.id).toEqual(expect.any(String));
+    expect(await contar(contato)).toBe(2);
   });
 });
 

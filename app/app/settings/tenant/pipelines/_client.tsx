@@ -18,6 +18,7 @@ import {
 import { updatePipelineConfig } from "@/app/actions/settings/updatePipelineConfig";
 import type { PipelineConfigPatch } from "@/lib/schemas/settings";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
+import { janelaPosVendaDias } from "@/lib/leads/janela-pos-venda";
 import { modoDeReabertura } from "@/lib/leads/reabertura";
 import { CATEGORIAS_DE_PERDA } from "@/lib/schemas/leads";
 import { customFieldSchema, type CustomFieldDef } from "@/lib/schemas/settings";
@@ -329,6 +330,12 @@ function PipelineEditor({
   const [retomaComoNovo, setRetomaComoNovo] = useState(
     modoDeReabertura(pipeline.settings) === "novo_negocio",
   );
+  // Vazio é desligado (0). Quem já gravou 14 vê 14 — a leitura é a mesma
+  // da ingestão, então a caixa não mostra um número que o funil ignora.
+  const [janelaTexto, setJanelaTexto] = useState(() => {
+    const dias = janelaPosVendaDias(pipeline.settings);
+    return dias > 0 ? String(dias) : "";
+  });
   const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
   const [isPending, startTransition] = useTransition();
 
@@ -387,6 +394,13 @@ function PipelineEditor({
       .map((s2) => s2.trim())
       .filter((s2) => s2.length > 0);
 
+    const janelaBruta = janelaTexto.trim();
+    const janela = janelaBruta === "" ? 0 : Number(janelaBruta);
+    if (!Number.isInteger(janela) || janela < 0 || janela > 3650) {
+      toast.error(t("Use um número inteiro de dias, de 0 a 3650, ou deixe vazio para desligar."));
+      return;
+    }
+
     const patch: PipelineConfigPatch = {
       vocabulary: { lead, deal, won, lost },
       fields: ok,
@@ -395,6 +409,7 @@ function PipelineEditor({
       won_reason_required: wonRequired,
       comanda_no_ganho: comandaNoGanho,
       reabertura: retomaComoNovo ? "novo_negocio" : "mesmo_registro",
+      janela_pos_venda_dias: janela,
     };
     startTransition(async () => {
       const r = await updatePipelineConfig(pipeline.id, patch);
@@ -510,6 +525,26 @@ function PipelineEditor({
         <p className="text-xs text-muted-foreground">
           {t(
             "Desligado, arrastar um negócio perdido ou ganho para uma etapa aberta reabre o mesmo negócio. Ligado, o encerrado fica como está e o quadro oferece criar uma nova tentativa com o mesmo contato.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <Label htmlFor={`janela-pos-venda-${pipeline.id}`} className="text-xs">
+          {t("Dias depois da venda sem abrir card novo")}
+        </Label>
+        <Input
+          id={`janela-pos-venda-${pipeline.id}`}
+          type="number"
+          min={0}
+          max={3650}
+          inputMode="numeric"
+          value={janelaTexto}
+          onChange={(e) => setJanelaTexto(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Zero ou vazio mantém o de hoje: depois da venda, uma mensagem nova abre um card novo. Um número de dias segura esse card — quem volta a escrever nesse prazo não vira card duplicado, e o card ganho avisa.",
           )}
         </p>
       </div>

@@ -87,6 +87,25 @@ mensagem chega → contato (existe) → [LEAD]  ← a peça nova
 **Não nasce lead** quando: é grupo (`@g.us`), o contato está bloqueado/opt-out, ou já existe lead
 aberto para ele. Cada recusa é registrada — silêncio não distingue "não devia" de "falhou".
 
+### Janela pós-venda (opt-in por funil)
+
+CONFIRMADO no código (`lib/leads/janela-pos-venda.ts`, `garantirLeadDaConversa`,
+`fn_nascer_lead_da_conversa`).
+
+`crm_pipelines.settings.janela_pos_venda_dias` é um inteiro de 0 a 3650. **Ausente ou 0
+desliga** e o parágrafo acima continua valendo para ganho e para perdido. Com N > 0, se não há
+lead aberto e o contato tem lead **ganho no mesmo funil de destino** com `closed_at` há menos de
+N dias, não nasce card: o motivo é `venda_recente`, com o id do ganho, e o ganho recebe a
+atividade `cliente_voltou_apos_venda` ("Cliente voltou a escrever após a venda"), no máximo uma
+a cada 6 horas. O card ganho mostra "Voltou a escrever" e a ação "Abrir nova oportunidade", que
+chama `POST /api/v1/leads/{id}/retomar` — negócio novo, ganho intacto.
+
+Não entra nesta janela: lead **perdido** (mensagem nova continua abrindo card), formulário e
+landing (não passam por `garantirLeadDaConversa`), e o WhatsApp enviado pelo celular (já recusa
+criar card quando o contato tem qualquer lead). Ganho em **outro** funil também não segura o
+card do funil de destino. O valor 14 não é gravado em dado nenhum: quem quiser liga na
+configuração do funil.
+
 ---
 
 ## 4. O contato para de nascer anônimo

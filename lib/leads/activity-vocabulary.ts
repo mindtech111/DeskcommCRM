@@ -206,7 +206,17 @@ export type ActivityType =
    * Tipo próprio, e não `note`: a timeline diz o que aconteceu, e o filtro que
    * lê `type` consegue achar o clique sem vasculhar o texto da anotação.
    */
-  | "whatsapp_link_clicked";
+  | "whatsapp_link_clicked"
+  /**
+   * Quem JÁ COMPROU voltou a escrever dentro da janela pós-venda do funil
+   * (`settings.janela_pos_venda_dias`). Não abre card novo; esta linha é o
+   * que o card ganho mostra ("Voltou a escrever").
+   *
+   * Fora da lista positiva de `fn_update_last_activity_at` de propósito: o
+   * negócio já está ganho, e carimbar `last_activity_at` faria o radar tratar
+   * venda fechada como trabalho em aberto.
+   */
+  | "cliente_voltou_apos_venda";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   lead_created: "Entrou no funil",
@@ -320,7 +330,11 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   contact_marked_personal: "Marcado como pessoal",
   contact_unmarked_personal: "Desmarcado como pessoal",
   whatsapp_link_clicked: "Clicou para falar no WhatsApp",
+  cliente_voltou_apos_venda: "Voltou a escrever",
 };
+
+/** A atividade que o card ganho usa para mostrar "Voltou a escrever". */
+export const TIPO_CLIENTE_VOLTOU_APOS_VENDA: ActivityType = "cliente_voltou_apos_venda";
 
 /** Quando o tipo é legado/desconhecido, a linha ainda é honesta — sem jargão. */
 export const ACTIVITY_LABEL_FALLBACK = "Atividade registrada";
