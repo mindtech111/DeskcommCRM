@@ -38,22 +38,41 @@ arquitetura_suportada_pelo_kit() {
 # WAHA publica NOWEB em tags distintas por arquitetura. O instalador grava
 # essa referência no .env; `enter_project` também cobre um .env antigo sem a
 # variável. A tag é fixa e corresponde à mesma versão funcional em ambas.
-imagem_waha_padrao_para_host() {
-  case "$(uname -m 2>/dev/null || true)" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.7.2' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.7.2' ;;
+# 2026.11.1: o WhatsApp recusou o cliente Web do 2026.7.2 e do 2026.9.2
+# (Connection Failure/405 em 2026-12-07/08). O argumento é puro para o
+# preflight simular a arquitetura sem depender do host.
+imagem_waha_padrao_para_arquitetura() {  # imagem_waha_padrao_para_arquitetura <uname -m>
+  case "${1:-}" in
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
 }
 
-# Quem já roda em ARM (#1266) tem no .env o WAHA que o install.sh antigo
-# gravava — `devlikeapro/waha` e, desde 13/08/2026, `latest-2026.7.2` —, e os
-# dois índices só têm linux/amd64. Troca SÓ esses valores conhecidos (e o vazio,
-# em que o default do compose seria o amd64); qualquer outra escolha do
-# operador, WAHA Plus inclusive, fica intacta. Pura no argumento, como a de cima.
+imagem_waha_padrao_para_host() {
+  imagem_waha_padrao_para_arquitetura "$(uname -m 2>/dev/null || true)"
+}
+
+# Quem já roda em ARM (#1266) tem no .env o WAHA amd64 que o install.sh
+# gravava — sem tag, `:latest`, `latest-2026.7.2` e, depois, `latest-2026.9.2`
+# e `latest-2026.11.1` —, e esses índices só têm linux/amd64. Troca SÓ esses
+# valores conhecidos (e o vazio, em que o default do compose seria o amd64);
+# qualquer outra escolha do operador, WAHA Plus inclusive, fica intacta.
+# Pura no argumento, como a de cima.
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.9.2|devlikeapro/waha:latest-2026.11.1) return 0 ;;
+  esac
+  return 1
+}
+
+# Pins oficiais NOWEB que o update.sh reescreve para o pin da arquitetura.
+# Sem tag e `:latest` acompanham o que o upstream publicar; 2026.7.2,
+# 2026.9.2 e o NOWEB ARM 2026.7.2 são os que o WhatsApp passou a recusar.
+# Plus, registry próprio e qualquer outra tag ficam intactos.
+waha_pin_oficial_defasado() {  # waha_pin_oficial_defasado <WAHA_IMAGE> → 0 = reescrever
+  case "${1:-}" in
+    devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.9.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
   esac
   return 1
 }
@@ -2228,7 +2247,7 @@ preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE
   versao="${tag#v}"
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
-    waha='devlikeapro/waha:noweb-arm-2026.7.2'
+    waha="$(imagem_waha_padrao_para_arquitetura arm64)"
   fi
   preflight_imagens_crm "$versao" "$plataforma" || return 1
   if ! manifesto_tem_plataforma "$waha" "$plataforma"; then
@@ -2366,14 +2385,24 @@ gravar_imagens() {
   # esta função que o update.sh ANTIGO chama depois de reler o kit, então é
   # assim que a troca chega já na atualização que a traz. O export vale porque
   # o compose prefere a variável do ambiente (que o enter_project exportou com o
-  # valor velho) à do .env.
-  local waha_atual
+  # valor velho) à do .env. No mesmo lugar, o pin NOWEB oficial que o WhatsApp
+  # já recusa sobe para o pin desta versão. Plus e qualquer outra escolha não
+  # entram.
+  local waha_atual waha_novo
   waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
   if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual"; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
     c_ylw "$(t "  (WAHA trocado para a variante oficial ARM64: {1})" "$WAHA_IMAGE")"
+  elif waha_pin_oficial_defasado "$waha_atual"; then
+    waha_novo="$(imagem_waha_padrao_para_host)"
+    if [ "$waha_atual" != "$waha_novo" ]; then
+      WAHA_IMAGE="$waha_novo"
+      export WAHA_IMAGE
+      set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
+      c_ylw "$(t "  (WAHA atualizado para o pin NOWEB: {1})" "$WAHA_IMAGE")"
+    fi
   fi
 }
 
