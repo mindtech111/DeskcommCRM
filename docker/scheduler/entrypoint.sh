@@ -132,6 +132,10 @@ CRONS="
 # Resumo comercial diário por e-mail: 11h UTC = 8h em São Paulo. Opt-in por
 # organização (painel_metas.resumo_diario_emails); lista vazia não envia nada.
 0 11 * * *|120|api/v1/cron/resumo-diario-comercial
+# Resumo do CEO, separado do comercial: 9h UTC = 6h em São Paulo, segunda a
+# sexta. Outra lista (painel_metas.resumo_ceo_emails), outro conteúdo. Vazia
+# não envia. O fim de semana entra na segunda.
+0 9 * * 1-5|120|api/v1/cron/resumo-ceo
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
 40 4 * * *|120|api/v1/cron/data-retention

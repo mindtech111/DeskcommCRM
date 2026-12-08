@@ -956,6 +956,13 @@ export const AUDIT_ACTIONS = [
   // Rodada do cron que MEXEU em alguma campanha (enviou, pulou, concluiu,
   // promoveu agendada). Rodada vazia não audita — o critério do `CLAUDE.md`.
   "cron.campaign_worker",
+  // Resumo do CEO enviado (cron resumo-ceo). Rodada sem destinatário, ou que
+  // não conseguiu entregar, não audita. O metadata traz a contagem, nunca o
+  // endereço.
+  "resumo_ceo.enviado",
+  // O destinatário saiu de painel_metas.resumo_ceo_emails pelo link assinado.
+  // O endereço não entra no metadata.
+  "resumo_ceo.descadastrado",
   // Lista de exclusão da operação (migration 0376). Audita porque é decisão que
   // tira alguém de todo envio futuro — "quem tirou este número, e quando?"
   // precisa de resposta. O telefone NÃO entra no payload: só os últimos dígitos.

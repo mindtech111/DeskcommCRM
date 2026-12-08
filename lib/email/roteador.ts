@@ -37,7 +37,10 @@
  * Nenhum chamador precisa saber qual transporte respondeu.
  */
 import { getSmtpConfig } from "@/lib/email/config";
-import { isEmailConfigured as resendConfigurada, sendEmail as enviarPelaResend } from "@/lib/email/resend";
+import {
+  isEmailConfigured as resendConfigurada,
+  sendEmail as enviarPelaResend,
+} from "@/lib/email/resend";
 import { isSmtpConfigured, sendEmail as enviarPorSmtp } from "@/lib/email/smtp";
 
 /** Quem entregou (ou tentou entregar). Vai ao audit, nunca ao destinatário. */
@@ -50,11 +53,7 @@ export type TransporteDeEmail = "smtp" | "resend";
  * exatamente o defeito que este repo já pagou uma vez.
  */
 export type EmailDeliveryError =
-  | "not_configured"
-  | "send_failed"
-  | "rate_limited"
-  | "sender_rejected"
-  | "dominio_nao_verificado";
+  "not_configured" | "send_failed" | "rate_limited" | "sender_rejected" | "dominio_nao_verificado";
 
 export interface EmailSendResult {
   ok: boolean;
@@ -73,6 +72,8 @@ interface SendArgs {
   replyTo?: string;
   fromName?: string;
   tags?: { name: string; value: string }[];
+  /** Repassado ao transporte. Ausente não muda o envio de quem já chamava. */
+  headers?: Record<string, string>;
 }
 
 /**

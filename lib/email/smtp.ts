@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "@/lib/env";
+import { cabecalhosSeguros } from "@/lib/email/cabecalhos";
 import { getSmtpConfig, type SmtpConfig } from "@/lib/email/config";
 
 interface SendArgs {
@@ -11,6 +12,7 @@ interface SendArgs {
   replyTo?: string;
   fromName?: string;
   tags?: { name: string; value: string }[];
+  headers?: Record<string, string>;
 }
 export type EmailDeliveryError =
   "not_configured" | "send_failed" | "rate_limited" | "sender_rejected";
@@ -75,6 +77,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
   const from = formatFromAddress(config, args.fromName);
   if (!isSmtpConfigured(config) || !from) return { ok: false, error: "not_configured" };
   try {
+    const headers = cabecalhosSeguros(args.headers);
     const result = await getTransport(config).sendMail({
       from,
       to: args.to,
@@ -82,6 +85,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
       html: args.html,
       text: args.text,
       replyTo: args.replyTo,
+      ...(headers ? { headers } : {}),
     });
     return { ok: true, id: result.messageId };
   } catch (error) {

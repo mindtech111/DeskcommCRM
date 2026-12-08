@@ -29,6 +29,7 @@
  */
 import { Resend } from "resend";
 
+import { cabecalhosSeguros } from "@/lib/email/cabecalhos";
 import { env } from "@/lib/env";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
 
@@ -44,6 +45,8 @@ interface SendArgs {
    * Ausente usa o endereço puro: quem não passa marca não ganha a nossa.
    */
   fromName?: string;
+  /** Cabeçalhos extras, já filtrados contra quebra de linha. List-Unsubscribe mora aqui. */
+  headers?: Record<string, string>;
 }
 
 interface SendResult {
@@ -135,6 +138,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
   }
 
   try {
+    const headers = cabecalhosSeguros(args.headers);
     const { data, error } = await client.emails.send({
       from,
       to: args.to,
@@ -143,6 +147,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
       text: args.text,
       replyTo: args.replyTo,
       tags: args.tags,
+      ...(headers ? { headers } : {}),
     });
 
     if (error) {
