@@ -21,12 +21,16 @@ interface MoveArgs {
   wonReason?: string;
   /** Dia da venda (`AAAA-MM-DD`), só no ganho novo. */
   dataVenda?: string;
+  /** Centavos da venda, na mesma escrita do ganho. */
+  valueCents?: number;
   /**
    * O destino é um ganho novo. Não vai no corpo: o 422 de campos obrigatórios
    * devolve estes mesmos argumentos, e o diálogo precisa saber que a data
    * continua na pergunta.
    */
   pedeDataDaVenda?: boolean;
+  /** O card ainda não tem valor maior que zero. Não vai no corpo. */
+  pedeValor?: boolean;
 }
 
 /**
@@ -54,6 +58,8 @@ export interface RecusaDeCampos {
   }[];
   /** Destino é etapa de ganho e o negócio ainda não estava ganho. */
   pedeDataDaVenda?: boolean;
+  /** O negócio ainda não tem valor maior que zero. */
+  pedeValor?: boolean;
 }
 
 interface OpcoesDeMove {
@@ -87,6 +93,7 @@ export function useMoveCard(pipelineId: string, opcoes: OpcoesDeMove = {}) {
         ...(args.customFields ? { custom_fields: args.customFields } : {}),
         ...(args.wonReason !== undefined ? { won_reason: args.wonReason } : {}),
         ...(args.dataVenda ? { data_venda: args.dataVenda } : {}),
+        ...(args.valueCents !== undefined ? { value_cents: args.valueCents } : {}),
       });
     },
     onMutate: async (args) => {

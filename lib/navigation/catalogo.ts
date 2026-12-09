@@ -953,6 +953,16 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    href: "/app/settings/numeros-internos",
+    label: "Números internos",
+    description:
+      "Telefones da própria clínica. Os negócios desses números ficam fora do painel, do funil e da cadência.",
+    icon: "Phone",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     // A porta que faltava para o vocabulário de etiquetas (issue #852). Até
     // aqui a etiqueta só ENTRAva no vocabulário — cada agente escrevia a que
     // quisesse em `add_tag` — e não havia por onde corrigir, juntar as duas

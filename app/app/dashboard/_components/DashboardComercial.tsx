@@ -435,6 +435,7 @@ export function DashboardComercial() {
             />
             <CardKpi
               rotulo="Agendamentos"
+              dica="Negócios que entraram no período e passaram pela etapa de agendamento, pelo histórico de mudança de etapa. Não é a etapa mais alta que o negócio alcançou."
               valor={r.kpis.agendamentos == null ? "—" : INT.format(r.kpis.agendamentos)}
               icone={CalendarCheck}
               atual={r.kpis.agendamentos}
@@ -445,6 +446,12 @@ export function DashboardComercial() {
             />
             <CardKpi
               rotulo="Comparecimentos"
+              dica="Negócios que entraram no período e passaram pela etapa de comparecimento, pelo histórico. A taxa é sobre quem passou pelo agendamento, não sobre a etapa mais alta."
+              rodape={
+                r.kpis.agendamentos
+                  ? `${pct(r.kpis.comparecimentos, r.kpis.agendamentos, 0)} de quem passou pelo agendamento`
+                  : undefined
+              }
               valor={r.kpis.comparecimentos == null ? "—" : INT.format(r.kpis.comparecimentos)}
               icone={UserCheck}
               atual={r.kpis.comparecimentos}
@@ -517,7 +524,7 @@ export function DashboardComercial() {
           <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <Cartao
               titulo="Funil comercial"
-              info="Por safra: dos leads que entraram no período, quantos chegaram a cada etapa (até hoje)."
+              info="Dos negócios que entraram no período, quantos passaram de fato por cada etapa (histórico de mudança de etapa, ou a etapa em que estão agora). Chegar numa etapa posterior não conta as anteriores."
             >
               <div className="grid h-full grid-cols-1 items-center gap-4 pb-2 md:grid-cols-[minmax(0,1fr)_10.5rem] md:pr-4">
                 <FunilVisual etapas={r.funil} />

@@ -75,12 +75,15 @@ beforeAll(async () => {
             ($4,$2,$5,'\\x00'::bytea,'+5511888880000','Financeiro')`,
     [sessao, org, sessao, sessao2, sessao2],
   );
+  const contatoInterno = randomUUID();
+  const conversaInterna = randomUUID();
   await sql(
-    `insert into contacts (id, organization_id, name, phone_number) values
-      ($1,$2,'Paciente Silva','+5511900000001'),
-      ($3,$2,'Paciente Souza','+5511900000002'),
-      ($4,$2,'Paciente Costa','+5511900000003')`,
-    [contatoA, org, contatoB, contatoC],
+    `insert into contacts (id, organization_id, name, phone_number, is_internal) values
+      ($1,$2,'Paciente Silva','+5511900000001', false),
+      ($3,$2,'Paciente Souza','+5511900000002', false),
+      ($4,$2,'Paciente Costa','+5511900000003', false),
+      ($5,$2,'Recepção da clínica','+5511900000099', true)`,
+    [contatoA, org, contatoB, contatoC, contatoInterno],
   );
   await sql(
     `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group) values
@@ -137,6 +140,12 @@ beforeAll(async () => {
   await msg(conversaA, contatoA, sessao, "user", ana, fora);
   await msg(grupo, contatoA, sessao, "user", ana, dentro);
   await msg(conversaA, contatoA, sessao, "user", ana, dentro, { type: "reaction" });
+  await sql(
+    `insert into conversations (id, organization_id, contact_id, channel_session_id, status, is_group)
+     values ($1,$2,$3,$4,'open',false)`,
+    [conversaInterna, org, contatoInterno, sessao],
+  );
+  await msg(conversaInterna, contatoInterno, sessao, "user", ana, dentro);
 
   await sql(
     `insert into messages (

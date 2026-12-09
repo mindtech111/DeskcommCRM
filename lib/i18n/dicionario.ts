@@ -16563,6 +16563,35 @@ export const DICIONARIO: Traducoes = {
   "Ciclo encerrado": { es: "Ciclo cerrado" },
   "com o ciclo encerrado.": { es: "con el ciclo cerrado." },
   "já fechados foram deixados.": { es: "ya cerrados se dejaron como estaban." },
+  "Informe o valor da venda, maior que zero, para marcar como ganho.": {
+    es: "Indica el valor de la venta, mayor que cero, para marcarla como ganada.",
+  },
+  "Valor da venda": { es: "Valor de la venta" },
+  "Números internos": { es: "Números internos" },
+  "Telefones da própria clínica. Os negócios desses números ficam fora do painel, do funil e da cadência.": {
+    es: "Teléfonos de la propia clínica. Los negocios de esos números quedan fuera del panel, del embudo y de la cadencia.",
+  },
+  "Telefones da própria clínica. Os negócios desses números ficam fora do painel, do funil, do e-mail diário e da cadência. A lista começa vazia.": {
+    es: "Teléfonos de la propia clínica. Los negocios de esos números quedan fuera del panel, del embudo, del correo diario y de la cadencia. La lista empieza vacía.",
+  },
+  "DDD e número": { es: "Código de área y número" },
+  "Telefone interno": { es: "Teléfono interno" },
+  "Adicionar número": { es: "Agregar número" },
+  "Nenhum número interno cadastrado.": { es: "Ningún número interno registrado." },
+  "Remover número": { es: "Quitar número" },
+  "Número interno": { es: "Número interno" },
+  "Desmarcar número interno": { es: "Quitar número interno" },
+  "Marcar como número interno": { es: "Marcar como número interno" },
+  "Mover para ganho": { es: "Mover a ganado" },
+  "Usado nos negócios selecionados que ainda não têm valor maior que zero.": {
+    es: "Se usa en los negocios seleccionados que todavía no tienen un valor mayor que cero.",
+  },
+  "Informe os telefones da clínica, um por linha.": {
+    es: "Indica los teléfonos de la clínica, uno por línea.",
+  },
+  "Há um telefone que não consegui ler. Use DDD e número.": {
+    es: "Hay un teléfono que no pude leer. Usa el código de área y el número.",
+  },
 };
 
 

@@ -161,10 +161,17 @@ describe("a cerca da RPC e do painel", () => {
     expect(migration).not.toMatch(/Isabela|Fernanda/);
     expect(baseline).not.toMatch(/Isabela|Fernanda/);
 
-    const fn = baseline.lastIndexOf("create or replace function public.fn_painel_comercial");
+    // A definição que NASCE (0693) fica antes da varredura de anon. Um apêndice
+    // posterior pode substituir o corpo (definidor, para o índice valer) desde
+    // que revogue anon de novo — é o que o `lastIndexOf` abaixo não pode exigir
+    // da posição, então a posição cobra a primeira.
+    const fn = baseline.indexOf("create or replace function public.fn_painel_comercial");
     const varredura = baseline.search(/^-- ---- VARREDURA anon:/m);
     expect(fn).toBeGreaterThan(0);
     expect(varredura).toBeGreaterThan(fn);
+    const ultima = baseline.lastIndexOf("create or replace function public.fn_painel_comercial");
+    const depois = baseline.slice(ultima, ultima + 40000);
+    expect(depois).toMatch(/revoke all on function public\.fn_painel_comercial\([^)]*\) from public, anon/);
     expect(FUSO_DO_PAINEL).toBe("America/Sao_Paulo");
     expect(migration).toContain("'America/Sao_Paulo'");
   });

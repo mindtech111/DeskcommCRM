@@ -3,9 +3,9 @@
  *
  * Retrato do dia (ou dos últimos 7 / 30 dias civis em America/Sao_Paulo) e do
  * período anterior do mesmo tamanho, mais o funil, o comparativo de quem vende
- * e a meta proporcional. A conta é `fn_painel_diario` e `fn_painel_comercial`
- * (0692, 0693), com o client de sessão: as funções são SECURITY INVOKER, a RLS
- * recorta, e a organização é a ativa — nunca a query.
+ * e a meta proporcional. A conta é `fn_painel_diario` (invoker, a RLS recorta)
+ * e `fn_painel_comercial` (definidor desde a 0702, com guarda de gerente). A
+ * organização é a ativa — nunca a query.
  *
  * Read-only: sem audit. Piso `manager`, o mesmo de Meta Ads.
  */

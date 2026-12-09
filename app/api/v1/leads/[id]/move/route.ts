@@ -30,6 +30,7 @@ import {
 } from "@/lib/leads/campos-exigidos";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { DATA_VENDA_SO_AO_MARCAR, closedAtParaGanho } from "@/lib/leads/data-da-venda";
+import { recusaValorDoGanho, valorDoGanhoValido } from "@/lib/leads/valor-do-ganho";
 
 export const dynamic = "force-dynamic";
 
@@ -182,6 +183,15 @@ export async function POST(
 
   // O MOTIVO DE GANHO (issue #1536): vocabulário do funil quando há lista, e
   // obrigatoriedade opt-in (`settings.won_reason_required`) quando o funil pede.
+  const recusaDoValor = recusaValorDoGanho({
+    entrandoEmGanho,
+    valorAtual: (lead as { value_cents?: unknown }).value_cents,
+    ...(input.value_cents !== undefined ? { valorProposto: input.value_cents } : {}),
+  });
+  if (recusaDoValor) {
+    return fail(recusaDoValor.codigo, t(recusaDoValor.mensagem), 422, { requestId });
+  }
+
   if (stage.is_won) {
     const recusaVocabulario = recusaDeMotivoDoGanho({
       motivo: input.won_reason,
@@ -234,6 +244,7 @@ export async function POST(
       // O motivo de ganho sai NA MESMA escrita que muda a etapa — o mesmo
       // desenho do motivo da perda (#917): uma segunda escrita teria janela.
       ...(stage.is_won && input.won_reason?.trim() ? { won_reason: input.won_reason.trim() } : {}),
+      ...(valorDoGanhoValido(input.value_cents) ? { value_cents: input.value_cents } : {}),
       ...(closedAtDoGanho ? { closed_at: closedAtDoGanho } : {}),
       // O merge é AQUI, nunca num PATCH anterior: ver `custom_fields` em
       // `moveLeadSchema` — dois writes teriam janela e uma segunda OCC.

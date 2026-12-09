@@ -397,19 +397,13 @@ describe("(a) qualquer caminho para `won` abre a comanda, com a opção ligada",
     expect(banco.escritasDe("sales")[0]?.dados).toMatchObject({ attendant_user_id: null });
   });
 
-  it("negócio sem valor: skipped sem inventar dinheiro", async () => {
+  it("negócio sem valor não vira ganho — a comanda não chega a inventar dinheiro", async () => {
     const banco = montarBanco({ funil: { comanda_no_ganho: true }, lead: { value_cents: null } });
 
-    await fecharPeloBotaoGanhar(banco);
-    const r = await dispatchEvent(eventoDoGanho(banco), { orgParada: false });
-
-    expect(r).toContainEqual(
-      expect.objectContaining({
-        consumer_key: COMANDA_DO_GANHO_KEY,
-        status: "skipped",
-        detail: "sem_valor_valido",
-      }),
-    );
+    await expect(fecharPeloBotaoGanhar(banco)).rejects.toMatchObject({
+      code: "valor_do_ganho_obrigatorio",
+    });
+    expect(banco.eventos).toHaveLength(0);
     expect(banco.escritasDe("sales")).toHaveLength(0);
   });
 });

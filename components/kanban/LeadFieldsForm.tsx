@@ -119,6 +119,12 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
         return;
       }
     }
+    if (ganho && !(valueCents !== null && valueCents > 0)) {
+      form.setError("valueReais", {
+        message: t("Informe o valor da venda, maior que zero, para marcar como ganho."),
+      });
+      return;
+    }
 
     const patch: Record<string, unknown> = {
       title: values.title.trim(),

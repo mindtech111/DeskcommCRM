@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { hojeNoFuso, janelaDaDataDaVenda, vendaNoMesAnterior } from "@/lib/leads/data-da-venda";
+import { parseReaisToCents } from "@/lib/money";
 
 /**
  * O dia da venda. O servidor é quem recusa futuro e o que é mais antigo que o
@@ -83,21 +84,27 @@ export function DataDaVendaDialog({
   pending = false,
   onConfirmar,
   agora,
+  pedeValor = false,
 }: {
   open: boolean;
   onOpenChange: (aberto: boolean) => void;
   fuso: string;
   pending?: boolean;
-  onConfirmar: (dataVenda: string) => void;
+  onConfirmar: (dataVenda: string, valorCents: number | null) => void;
   agora?: Date;
+  /** O negócio ainda não tem valor maior que zero. */
+  pedeValor?: boolean;
 }) {
   const t = useT();
   const relogio = agora ?? new Date();
   // O estado nasce no dia de hoje. Quem abre de novo remonta o diálogo
   // (`key` no chamador), então não há efeito sincronizando o valor.
   const [dataVenda, setDataVenda] = useState(() => hojeNoFuso(fuso, relogio));
+  const [valorReais, setValorReais] = useState("");
+  const centavos = pedeValor ? parseReaisToCents(valorReais) : null;
 
-  const valido = /^\d{4}-\d{2}-\d{2}$/.test(dataVenda);
+  const valido =
+    /^\d{4}-\d{2}-\d{2}$/.test(dataVenda) && (!pedeValor || (centavos !== null && centavos > 0));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -105,9 +112,26 @@ export function DataDaVendaDialog({
         <DialogHeader>
           <DialogTitle>{t("Marcar como ganho")}</DialogTitle>
           <DialogDescription>
-            {t("Confirme o dia em que a venda aconteceu. O padrão é hoje.")}
+            {pedeValor
+              ? t("Informe o valor da venda, maior que zero, para marcar como ganho.")
+              : t("Confirme o dia em que a venda aconteceu. O padrão é hoje.")}
           </DialogDescription>
         </DialogHeader>
+        {pedeValor ? (
+          <div className="space-y-1">
+            <label htmlFor="valor-ganho-card" className="text-sm font-medium">
+              {t("Valor da venda")}
+            </label>
+            <input
+              id="valor-ganho-card"
+              inputMode="decimal"
+              placeholder="0,00"
+              className="flex h-9 w-full rounded-md border border-border bg-surface px-3 text-sm"
+              value={valorReais}
+              onChange={(e) => setValorReais(e.target.value)}
+            />
+          </div>
+        ) : null}
         <CampoDataDaVenda
           id="data-venda-ganho"
           value={dataVenda}
@@ -122,7 +146,7 @@ export function DataDaVendaDialog({
           <Button
             onClick={() => {
               if (!valido || pending) return;
-              onConfirmar(dataVenda);
+              onConfirmar(dataVenda, pedeValor ? centavos : null);
             }}
             disabled={!valido || pending}
           >

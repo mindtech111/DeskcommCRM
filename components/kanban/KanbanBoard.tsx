@@ -257,6 +257,7 @@ export function KanbanBoard({
       const destino = data.stages.find((s) => s.id === destStageId);
       const entrandoEmGanho =
         destino?.is_won === true && source.droppableId !== destStageId && lead.status !== "won";
+      const semValor = !(typeof lead.value_cents === "number" && lead.value_cents > 0);
       const args = {
         leadId: lead.id,
         stageId: destStageId,
@@ -267,9 +268,10 @@ export function KanbanBoard({
       // origem até a confirmação — não há escrita otimista aqui.
       if (entrandoEmGanho) {
         setRecusaDeCampos({
-          args: { ...args, pedeDataDaVenda: true },
+          args: { ...args, pedeDataDaVenda: true, pedeValor: semValor },
           faltando: [],
           pedeDataDaVenda: true,
+          pedeValor: semValor,
         });
         return;
       }
@@ -365,7 +367,7 @@ export function KanbanBoard({
         recusa={recusaDeCampos}
         isPending={moveCard.isPending}
         fuso={fuso}
-        onConfirmar={({ customFields, wonReason, dataVenda }) => {
+        onConfirmar={({ customFields, wonReason, dataVenda, valueCents }) => {
           if (!recusaDeCampos) return;
           const { args } = recusaDeCampos;
           setRecusaDeCampos(null);
@@ -374,6 +376,7 @@ export function KanbanBoard({
             customFields,
             ...(wonReason !== undefined ? { wonReason } : {}),
             ...(dataVenda ? { dataVenda } : {}),
+            ...(valueCents !== undefined ? { valueCents } : {}),
           });
         }}
       />

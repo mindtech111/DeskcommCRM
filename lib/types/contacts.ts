@@ -13,6 +13,8 @@ export interface Contact {
   cpf_hash: string | null;
   birthdate: string | null;
   is_blocked: boolean;
+  /** Número da própria clínica. Fora do painel, do funil, do e-mail e da cadência. */
+  is_internal?: boolean;
   blocked_reason: string | null;
   /** Spec 21: vida pessoal — escondido da operação e inutilizado para envio. */
   is_personal: boolean;

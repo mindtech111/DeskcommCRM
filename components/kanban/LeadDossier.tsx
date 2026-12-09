@@ -4,7 +4,8 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useRef, useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
-import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, useFusoDaOrg, useUser } from "@/hooks/auth/AuthProvider";
+import { useWinLead } from "@/hooks/kanban/useUpdateLead";
 import { usePodeMoverNoFunil } from "@/hooks/kanban/usePodeMoverNoFunil";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,6 +17,7 @@ import { LeadFieldsForm } from "./LeadFieldsForm";
 import { ScoreSlot } from "./ScoreSlot";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
+import { DataDaVendaDialog } from "./CampoDataDaVenda";
 import { EncerrarCicloDialog } from "./EncerrarCicloDialog";
 import { TarefasDoNegocio } from "./TarefasDoNegocio";
 import { OwnerBadge } from "./OwnerBadge";
@@ -83,7 +85,12 @@ export function LeadDossier({
     (user.is_platform_admin && !user.support) ||
     (activeOrg ? ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent : false);
   const [cicloAberto, setCicloAberto] = useState(false);
+  const [ganhoAberto, setGanhoAberto] = useState(false);
+  const [geracaoDoGanho, setGeracaoDoGanho] = useState(0);
+  const fuso = useFusoDaOrg();
+  const ganhar = useWinLead(pipelineId);
   const cicloAbertoNoNegocio = podeMover;
+  const semValor = !(typeof lead.value_cents === "number" && lead.value_cents > 0);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -128,6 +135,18 @@ export function LeadDossier({
             />
           )}
 
+          {podeMover && lead.status !== "won" && (
+            <button
+              type="button"
+              onClick={() => {
+                setGeracaoDoGanho((n) => n + 1);
+                setGanhoAberto(true);
+              }}
+              className="text-text-muted underline-offset-2 hover:text-text hover:underline"
+            >
+              {t("Marcar como ganho")}
+            </button>
+          )}
           {cicloAbertoNoNegocio && (
             <button
               type="button"
@@ -209,6 +228,24 @@ export function LeadDossier({
           leadId={lead.id}
           pipelineId={pipelineId}
           podeCriar={podeCriarProposta}
+        />
+        <DataDaVendaDialog
+          key={geracaoDoGanho}
+          open={ganhoAberto}
+          onOpenChange={setGanhoAberto}
+          fuso={fuso}
+          pending={ganhar.isPending}
+          pedeValor={semValor}
+          onConfirmar={(dataVenda, valorCents) => {
+            ganhar.mutate(
+              {
+                leadId: lead.id,
+                dataVenda,
+                ...(valorCents !== null && valorCents !== undefined ? { valueCents: valorCents } : {}),
+              },
+              { onSuccess: () => setGanhoAberto(false) },
+            );
+          }}
         />
         {cicloAbertoNoNegocio && (
           <EncerrarCicloDialog

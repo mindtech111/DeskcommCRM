@@ -42,6 +42,7 @@ function bancoFalso(
   statusDoLead = "open",
   /** `closed_at` anterior — um perdido que vira ganho não pode herdá-lo. */
   closedAt: string | null = null,
+  valorCents: number | null = 15000,
 ) {
   const banco = {
     updatedAt: CARREGADO,
@@ -64,6 +65,7 @@ function bancoFalso(
     updated_at: banco.updatedAt,
     custom_fields: {} as Record<string, unknown>,
     won_reason: null,
+    value_cents: valorCents,
   });
 
   const from = (tabela: string) => {
@@ -392,6 +394,44 @@ describe("POST /move num funil que retoma como novo negócio", () => {
 
     expect(response.status).toBe(200);
     expect(falso.banco.stageId).toBe(STAGE_B);
+  });
+});
+
+describe("POST /api/v1/leads/[id]/move — valor do ganho", () => {
+  it("etapa de ganho sem valor maior que zero recusa e pede o valor", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "open", null, null);
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({ stage_id: STAGE_B, position_in_stage: 1500, expected_updated_at: CARREGADO }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(422);
+    const corpo = (await response.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("valor_do_ganho_obrigatorio");
+    expect(corpo.error.message).toMatch(/maior que zero/);
+    expect(falso.banco.ultimoPatch).toBeNull();
+  });
+
+  it("o valor enviado na mesma escrita entra junto com a etapa", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "open", null, null);
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({
+        stage_id: STAGE_B,
+        position_in_stage: 1500,
+        expected_updated_at: CARREGADO,
+        value_cents: 25000,
+      }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(falso.banco.ultimoPatch).toMatchObject({ stage_id: STAGE_B, value_cents: 25000 });
   });
 });
 

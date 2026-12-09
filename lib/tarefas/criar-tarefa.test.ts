@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { criarTarefaInterna, interpolarTitulo } from "./criar-tarefa";
+import { criarTarefaInterna, interpolarTitulo, responsavelDaTarefaAutomatica } from "./criar-tarefa";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 // Push de verdade gravaria em `web_push_subscriptions` no meio do teste.
@@ -152,6 +152,20 @@ function dbCom(): DbFalso {
     crm_lead_activities: [],
   });
 }
+
+describe("responsável da tarefa automática", () => {
+  it("o dono do negócio vence a pessoa fixa da regra", () => {
+    expect(responsavelDaTarefaAutomatica({ usuario_id: "fixo" }, { owner_user_id: DONO })).toBe(DONO);
+  });
+
+  it("sem dono, fica a pessoa configurada na regra", () => {
+    expect(responsavelDaTarefaAutomatica({ usuario_id: "fixo" }, { owner_user_id: null })).toBe("fixo");
+  });
+
+  it("dono_do_lead sem dono não inventa responsável", () => {
+    expect(responsavelDaTarefaAutomatica("dono_do_lead", { owner_user_id: null })).toBeNull();
+  });
+});
 
 describe("a tarefa automática entra na linha do tempo do lead", () => {
   it("⭐ grava em crm_lead_activities com ator system — o mesmo laço da tarefa da tela", async () => {

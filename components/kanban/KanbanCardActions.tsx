@@ -246,9 +246,14 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
         onOpenChange={setGanhoAberto}
         fuso={fuso}
         pending={winMutation.isPending}
-        onConfirmar={(dataVenda) => {
+        pedeValor={!(typeof lead.value_cents === "number" && lead.value_cents > 0)}
+        onConfirmar={(dataVenda, valorCents) => {
           winMutation.mutate(
-            { leadId: lead.id, dataVenda },
+            {
+              leadId: lead.id,
+              dataVenda,
+              ...(valorCents !== null && valorCents !== undefined ? { valueCents: valorCents } : {}),
+            },
             { onSuccess: () => setGanhoAberto(false) },
           );
         }}

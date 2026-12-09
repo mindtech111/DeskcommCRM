@@ -75,6 +75,7 @@ function leadAberto(sobre: Record<string, unknown> = {}) {
     contact_id: null,
     closed_at: null,
     position_in_stage: 1000,
+    value_cents: 1000,
     ...sobre,
   };
 }
@@ -102,6 +103,19 @@ function request(body: unknown): NextRequest {
 }
 
 describe("POST /api/v1/leads/[id]/win — data da venda", () => {
+  it("ganho sem valor maior que zero pede o valor e não grava", async () => {
+    const falso = banco(leadAberto({ value_cents: null }));
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(request({}), { params: Promise.resolve({ id: LEAD_ID }) });
+
+    expect(response.status).toBe(422);
+    const corpo = (await response.json()) as { error: { message: string } };
+    expect(corpo.error.message).toMatch(/maior que zero/);
+    expect(falso.updates).toEqual([]);
+  });
+
   it("sem data_venda, closed_at é o instante da ação", async () => {
     const falso = banco(leadAberto());
     vi.mocked(createClient).mockResolvedValue(falso as never);

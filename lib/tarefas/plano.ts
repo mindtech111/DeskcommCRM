@@ -41,6 +41,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { contatoEInterno, numerosInternosDe } from "@/lib/contatos/interno";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import {
   criarTarefaInterna,
@@ -162,6 +163,8 @@ export type CodigoDaAplicacao =
   /** Os códigos de `criarTarefaInterna`, repassados intactos. */
   | "sem_dono"
   | "titulo_vazio"
+  /** Contato da própria clínica: a cadência não abre tarefa. */
+  | "contato_interno"
   /** Falha de infra (leitura, INSERT ou a própria marca da aplicação). */
   | "falha";
 
@@ -205,9 +208,8 @@ export async function aplicarPlanoDeTarefas(
     .maybeSingle();
   if (erroOrg) return { ok: false, codigo: "falha", erro: erroOrg.message };
 
-  const plano = lePlanosDoSettings((organizacao as { settings?: unknown } | null)?.settings).find(
-    (p) => p.id === planoId,
-  );
+  const settingsDaOrg = (organizacao as { settings?: unknown } | null)?.settings;
+  const plano = lePlanosDoSettings(settingsDaOrg).find((p) => p.id === planoId);
   if (!plano) return { ok: false, codigo: "plano_nao_encontrado" };
 
   const marca = await jaFoiAplicado(db, organizationId, leadId, planoId);
@@ -250,12 +252,18 @@ export async function aplicarPlanoDeTarefas(
     ? (((
         await db
           .from("contacts")
-          .select("id, name, display_name")
+          .select("id, name, display_name, phone_number, is_internal")
           .eq("id", contactId)
           .eq("organization_id", organizationId)
           .maybeSingle()
       ).data as ContatoDoPedido | null) ?? null)
     : null;
+
+  // Número da clínica não entra na cadência. A recusa é antes do primeiro
+  // INSERT: um passo gravado e os outros pulados deixaria follow-up pela metade.
+  if (contatoEInterno(contato, numerosInternosDe(settingsDaOrg))) {
+    return { ok: false, codigo: "contato_interno" };
+  }
 
   for (const passo of plano.passos) {
     const recusa = recusaDeConfiguracao(passo.atribuir_a, passo.titulo, { lead, contact: contato });

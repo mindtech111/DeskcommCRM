@@ -21,6 +21,7 @@ import {
   closedAtParaGanho,
   dataDaVendaLegivel,
 } from "@/lib/leads/data-da-venda";
+import { recusaValorDoGanho, valorDoGanhoValido } from "@/lib/leads/valor-do-ganho";
 import { resolveOwnerPatch, type OwnerPatch, type OwnerPatchInput } from "@/lib/leads/owner-patch";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
 import { listaLegivel } from "@/lib/leads/activity-vocabulary";
@@ -930,7 +931,24 @@ export async function updateLeadHandler(
   if (input.title !== undefined) patch.title = input.title;
   if (input.description !== undefined) patch.description = input.description;
   if (input.contact_id !== undefined) patch.contact_id = input.contact_id;
-  if (input.value_cents !== undefined) patch.value_cents = input.value_cents;
+  if (input.value_cents !== undefined) {
+    if (
+      (existing as { status?: string }).status === "won" &&
+      !valorDoGanhoValido(input.value_cents)
+    ) {
+      throw new ApiError(
+        422,
+        "valor_do_ganho_obrigatorio",
+        undefined,
+        ctx.requestId,
+        traduzir(
+          "Informe o valor da venda, maior que zero, para marcar como ganho.",
+          ctx.idioma ?? "pt-BR",
+        ),
+      );
+    }
+    patch.value_cents = input.value_cents;
+  }
   if (input.currency !== undefined) patch.currency = input.currency;
   // Dono do negócio (0070): regra em lib/leads/owner-patch.ts, compartilhada
   // com create, bulk e MCP. owner_kind é DERIVADO — nunca lido do body.
@@ -1214,6 +1232,8 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /** Centavos gravados na mesma escrita, quando a etapa de destino é ganho. */
+  value_cents?: number | null;
 }
 
 export async function moveLeadHandler(
@@ -1356,6 +1376,23 @@ export async function moveLeadHandler(
       recusa.mensagem,
     );
   }
+  const entrandoEmGanho =
+    stage.is_won === true && !mesmaEtapa && (lead as { status?: string }).status !== "won";
+  const recusaDoValor = recusaValorDoGanho({
+    entrandoEmGanho,
+    valorAtual: (lead as { value_cents?: unknown }).value_cents,
+    ...(input.value_cents !== undefined ? { valorProposto: input.value_cents } : {}),
+  });
+  if (recusaDoValor) {
+    throw new ApiError(
+      422,
+      recusaDoValor.codigo,
+      undefined,
+      ctx.requestId,
+      traduzir(recusaDoValor.mensagem, ctx.idioma ?? "pt-BR"),
+    );
+  }
+
   if (stage.is_won) {
     const recusaGanho = recusaDeMotivoDoGanho({
       motivo: input.won_reason,
@@ -1395,6 +1432,7 @@ export async function moveLeadHandler(
       ...(stage.is_won && input.won_reason?.trim()
         ? { won_reason: input.won_reason.trim() }
         : {}),
+      ...(valorDoGanhoValido(input.value_cents) ? { value_cents: input.value_cents } : {}),
     })
     .eq("id", leadId)
     .eq("updated_at", lead.updated_at)
