@@ -16501,6 +16501,32 @@ export const DICIONARIO: Traducoes = {
   },
   "Meta inválida.": { es: "Meta no válida." },
   "Não foi possível salvar a meta.": { es: "No fue posible guardar la meta." },
+  "Data da venda": { es: "Fecha de la venta" },
+  "Confirme o dia em que a venda aconteceu. O padrão é hoje.": {
+    es: "Confirme el día en que ocurrió la venta. El valor inicial es hoy.",
+  },
+  "Esta venda vai contar no mês anterior e alterar números já reportados.": {
+    es: "Esta venta va a contar en el mes anterior y va a cambiar números ya informados.",
+  },
+  "A data da venda não pode ser no futuro.": {
+    es: "La fecha de la venta no puede ser en el futuro.",
+  },
+  "A data da venda só pode ser deste mês ou do mês anterior.": {
+    es: "La fecha de la venta solo puede ser de este mes o del mes anterior.",
+  },
+  "A data da venda não é válida.": { es: "La fecha de la venta no es válida." },
+  "A data da venda só pode ser corrigida em um negócio já ganho.": {
+    es: "La fecha de la venta solo se corrige en un negocio ya ganado.",
+  },
+  "A data da venda só vale ao marcar o negócio como ganho.": {
+    es: "La fecha de la venta solo vale al marcar el negocio como ganado.",
+  },
+  "Só gerente ou administrador pode corrigir a data da venda.": {
+    es: "Solo un gerente o un administrador puede corregir la fecha de la venta.",
+  },
+  "A data da venda deve ser AAAA-MM-DD.": {
+    es: "La fecha de la venta debe ser AAAA-MM-DD.",
+  },
   "Nenhuma compra registrada.": { es: "Ninguna compra registrada." },
   "Negócios em aberto ou perdidos não entram nesta lista.": {
     es: "Los negocios abiertos o perdidos no entran en esta lista.",

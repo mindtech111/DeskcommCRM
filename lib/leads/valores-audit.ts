@@ -35,6 +35,9 @@
  * `stage_id` e `status` não aparecem: este PATCH não os altera (etapa e
  * desfecho passam por /move /win /lose), e o antes-e-depois da etapa já é
  * gravado por `lead.moved` (`from_stage_id`/`to_stage_id`).
+ *
+ * `closed_at` entra: é o instante da venda, não o nome de ninguém. A timeline
+ * mostra só o dia (`AAAA-MM-DD`); o par completo fica neste audit.
  */
 
 /** Colunas tipadas, sem PII de titular, cujo par antes/depois pode ir para o audit. */
@@ -44,6 +47,9 @@ export const CAMPOS_TIPADOS_SEM_PII = [
   "owner_user_id",
   "owner_agent_id",
   "expected_close_date",
+  // A data da venda é um instante, não dado do titular. O par antes/depois
+  // cabe aqui; o texto da timeline leva só o dia (AAAA-MM-DD), nunca o nome.
+  "closed_at",
 ] as const;
 
 export interface ValorAntesDepois {

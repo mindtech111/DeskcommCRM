@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "@/hooks/i18n/useT";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { chaveDoQuadro, useBoard } from "@/hooks/kanban/useBoard";
@@ -93,6 +94,7 @@ export function KanbanBoard({
   podeRenomearEtapa = false,
 }: KanbanBoardProps) {
   const t = useT();
+  const fuso = useFusoDaOrg();
   const useExternal = stagesProp !== undefined && leadsProp !== undefined;
   const queryResult = useBoard(useExternal ? null : pipelineId);
   // O funil INTEIRO, sem o filtro da página: com `leads` vindo de fora esse
@@ -252,12 +254,27 @@ export function KanbanBoard({
         return;
       }
 
-      moveCard.mutate({
+      const destino = data.stages.find((s) => s.id === destStageId);
+      const entrandoEmGanho =
+        destino?.is_won === true && source.droppableId !== destStageId && lead.status !== "won";
+      const args = {
         leadId: lead.id,
         stageId: destStageId,
         positionInStage: newPosition,
         expectedUpdatedAt: lead.updated_at,
-      });
+      };
+      // Ganho novo pede o dia antes de gravar. O card volta para a coluna de
+      // origem até a confirmação — não há escrita otimista aqui.
+      if (entrandoEmGanho) {
+        setRecusaDeCampos({
+          args: { ...args, pedeDataDaVenda: true },
+          faltando: [],
+          pedeDataDaVenda: true,
+        });
+        return;
+      }
+
+      moveCard.mutate(args);
     },
     [data, grouped, moveCard, qc, pipelineId],
   );
@@ -347,7 +364,8 @@ export function KanbanBoard({
         }}
         recusa={recusaDeCampos}
         isPending={moveCard.isPending}
-        onConfirmar={({ customFields, wonReason }) => {
+        fuso={fuso}
+        onConfirmar={({ customFields, wonReason, dataVenda }) => {
           if (!recusaDeCampos) return;
           const { args } = recusaDeCampos;
           setRecusaDeCampos(null);
@@ -355,6 +373,7 @@ export function KanbanBoard({
             ...args,
             customFields,
             ...(wonReason !== undefined ? { wonReason } : {}),
+            ...(dataVenda ? { dataVenda } : {}),
           });
         }}
       />

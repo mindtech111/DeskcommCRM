@@ -17,6 +17,7 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { encerraDemanda } from "@/lib/leads/encerramento";
+import { winLeadSchema } from "@/lib/schemas/leads";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -36,25 +37,31 @@ export async function POST(
   const authz = await requireRole("agent", { requestId, resource: "crm_leads" });
   if (!authz.ok) return authz.response;
 
-  // O MOTIVO DE GANHO (issue #1536): corpo opcional. Body vazio/ausente é o
-  // contrato antigo — ganhar sem motivo continua valendo, salvo quando o funil
-  // liga `settings.won_reason_required` (aí a recusa vem de `encerraDemanda`).
+  // Corpo opcional. Body vazio/ausente é o contrato antigo — ganhar sem
+  // motivo e sem data continua valendo (a data vira o instante da ação).
   const corpo = await req.json().catch(() => ({}));
-  const wonReason =
-    typeof (corpo as { won_reason?: unknown }).won_reason === "string"
-      ? ((corpo as { won_reason: string }).won_reason as string)
-      : null;
+  const lido = winLeadSchema.safeParse(corpo && typeof corpo === "object" ? corpo : {});
+  if (!lido.success) {
+    return fail("validation_failed", "A data da venda deve ser AAAA-MM-DD.", 422, {
+      requestId,
+    });
+  }
 
   try {
     const { lead } = await encerraDemanda(
       supabase,
       {
         organization_id: authz.org.orgId,
-        actor: { type: "user", id: authz.user.id },
+        actor: { type: "user", id: authz.user.id, role: authz.org.role },
         requestId,
         idioma: authz.user.idioma,
       },
-      { leadId, desfecho: "won", motivo: wonReason },
+      {
+        leadId,
+        desfecho: "won",
+        motivo: lido.data.won_reason ?? null,
+        dataVenda: lido.data.data_venda ?? null,
+      },
     );
     return ok(lead, { requestId });
   } catch (err) {

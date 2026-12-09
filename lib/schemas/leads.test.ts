@@ -23,6 +23,17 @@ describe("moveLeadSchema", () => {
     expect(r.success).toBe(false);
   });
 
+  it("aceita data_venda AAAA-MM-DD e recusa outro formato", () => {
+    const base = {
+      stage_id: UUID,
+      position_in_stage: 1,
+      expected_updated_at: "2026-04-28T10:00:00.000Z",
+    };
+    expect(moveLeadSchema.safeParse({ ...base, data_venda: "2026-11-25" }).success).toBe(true);
+    expect(moveLeadSchema.safeParse({ ...base, data_venda: "25/11/2026" }).success).toBe(false);
+    expect(moveLeadSchema.safeParse(base).success).toBe(true);
+  });
+
   it("rejects non-finite position", () => {
     const r = moveLeadSchema.safeParse({
       stage_id: UUID,

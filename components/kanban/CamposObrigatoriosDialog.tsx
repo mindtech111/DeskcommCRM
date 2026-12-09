@@ -22,6 +22,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { RecusaDeCampos } from "@/hooks/kanban/useMoveCard";
+import { hojeNoFuso } from "@/lib/leads/data-da-venda";
+import { CampoDataDaVenda } from "./CampoDataDaVenda";
 
 /**
  * O DIAGNÓGICO EM FORMULÁRIO — o outro lado do 422 `required_fields_missing`
@@ -50,9 +52,17 @@ interface CamposObrigatoriosDialogProps {
   /** A recusa que abriu este diálogo — argumentos originais + o que falta. */
   recusa: RecusaDeCampos | null;
   /** Envia o move de novo, com os valores coletados na MESMA escrita. */
-  onConfirmar: (valores: { customFields: Record<string, unknown>; wonReason?: string }) => void;
+  onConfirmar: (valores: {
+    customFields: Record<string, unknown>;
+    wonReason?: string;
+    dataVenda?: string;
+  }) => void;
   /** Enquanto o reenvio não responde, o botão fica travado. */
   isPending?: boolean;
+  /** Fuso da organização. Sem ele, o dia padrão é o de São Paulo. */
+  fuso?: string;
+  /** Relógio injetável, para o teste não depender do dia do CI. */
+  agora?: Date;
 }
 
 /** `won_reason` NÃO é campo do funil: sai como parâmetro próprio do move. */
@@ -83,19 +93,29 @@ export function CamposObrigatoriosDialog({
   recusa,
   onConfirmar,
   isPending = false,
+  fuso = "America/Sao_Paulo",
+  agora,
 }: CamposObrigatoriosDialogProps) {
   const t = useT();
   const [valores, setValores] = useState<Record<string, string>>({});
+  const [dataVenda, setDataVenda] = useState("");
+  const relogio = agora ?? new Date();
 
   // Troca de recusa zera o formulário: um diálogo reaproveitado com os valores
   // do card anterior pediria ao operador para confirmar dados que não são dele.
+  // A data nasce em hoje, ou no dia que a tentativa anterior já tinha escolhido.
   useEffect(() => {
-    if (open) setValores({});
-  }, [open, recusa]);
+    if (open) {
+      setValores({});
+      setDataVenda(recusa?.args.dataVenda ?? hojeNoFuso(fuso, agora ?? new Date()));
+    }
+  }, [open, recusa, fuso, agora]);
 
   if (!recusa) return null;
 
   const campos = recusa.faltando;
+  const pedeData = recusa.pedeDataDaVenda === true;
+  const soAData = pedeData && campos.length === 0;
 
   const valido = campos.every((campo) => {
     if (campo.tipo === "boolean") return true;
@@ -112,7 +132,7 @@ export function CamposObrigatoriosDialog({
       }
     }
     return true;
-  });
+  }) && (!pedeData || /^\d{4}-\d{2}-\d{2}$/.test(dataVenda));
 
   const confirmar = () => {
     if (!valido || isPending) return;
@@ -139,22 +159,36 @@ export function CamposObrigatoriosDialog({
       }
       customFields[campo.chave] = valor;
     }
-    onConfirmar({ customFields, ...(wonReason !== undefined ? { wonReason } : {}) });
+    onConfirmar({
+      customFields,
+      ...(wonReason !== undefined ? { wonReason } : {}),
+      ...(pedeData ? { dataVenda } : {}),
+    });
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("Campos obrigatórios")}</DialogTitle>
+          <DialogTitle>{soAData ? t("Data da venda") : t("Campos obrigatórios")}</DialogTitle>
           <DialogDescription>
-            {t(
-              "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.",
-            )}
+            {soAData
+              ? t("Confirme o dia em que a venda aconteceu. O padrão é hoje.")
+              : t(
+                  "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.",
+                )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
+          {pedeData && (
+            <CampoDataDaVenda
+              value={dataVenda}
+              onChange={setDataVenda}
+              fuso={fuso}
+              agora={relogio}
+            />
+          )}
           {campos.map((campo) => {
             const nome = campo.chave === "won_reason" ? t("Motivo do ganho") : campo.rotulo;
             const rotuloCampo = `${nome}${campo.tipo === "boolean" ? "" : " *"}`;

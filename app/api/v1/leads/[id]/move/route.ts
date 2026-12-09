@@ -19,10 +19,7 @@ import { moveLeadSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
-import {
-  decideMotivoDaPerda,
-  recusaDeMotivoDaPerdaPeloBanco,
-} from "@/lib/leads/motivo-da-perda";
+import { decideMotivoDaPerda, recusaDeMotivoDaPerdaPeloBanco } from "@/lib/leads/motivo-da-perda";
 import { RECUSA_DE_TROCA_DE_FUNIL } from "@/lib/leads/clonar-para-funil";
 import { modoDeReabertura, recusaReabertura } from "@/lib/leads/reabertura";
 import {
@@ -32,6 +29,7 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { DATA_VENDA_SO_AO_MARCAR, closedAtParaGanho } from "@/lib/leads/data-da-venda";
 
 export const dynamic = "force-dynamic";
 
@@ -95,12 +93,10 @@ export async function POST(
     return fail("not_found", t("Stage não encontrado."), 404, { requestId });
   }
   if (stage.pipeline_id !== lead.pipeline_id) {
-    return fail(
-      "pipeline_immutable_use_clone",
-      t(RECUSA_DE_TROCA_DE_FUNIL),
-      422,
-      { requestId, details: { use: "/api/v1/leads/{id}/clone" } },
-    );
+    return fail("pipeline_immutable_use_clone", t(RECUSA_DE_TROCA_DE_FUNIL), 422, {
+      requestId,
+      details: { use: "/api/v1/leads/{id}/clone" },
+    });
   }
 
   // ── O FUNIL DECIDE SE ESTA ESCRITA REABRIRIA O NEGÓCIO (issue #1538) ───────
@@ -147,6 +143,15 @@ export async function POST(
   // ganho e da perda (#917) SEGUEM valendo: elas decidem sobre VALORES que a
   // escrita traz, não sobre a entrada em si.
   const mesmaEtapa = input.stage_id === lead.stage_id;
+  // Ganho NOVO: a etapa de destino fecha como ganho e o negócio ainda não
+  // estava ganho. Reordenar dentro da coluna, ou mover entre duas etapas de
+  // ganho, não é isso — a data da venda não entra, senão o arrasto mudaria o
+  // mês do painel.
+  const entrandoEmGanho =
+    stage.is_won === true && !mesmaEtapa && (lead as { status?: string }).status !== "won";
+  if (input.data_venda && !entrandoEmGanho) {
+    return fail("validation_failed", t(DATA_VENDA_SO_AO_MARCAR), 422, { requestId });
+  }
 
   // ── OS CAMPOS OBRIGATÓRIOS (issue #1536) ────────────────────────────────────
   //
@@ -205,6 +210,18 @@ export async function POST(
     return fail(veredito.codigo, veredito.mensagem, 422, { requestId });
   }
 
+  // A data entra na MESMA escrita da etapa. Sem `data_venda`, o instante é o
+  // da ação — explícito, para um perdido que vira ganho não herdar o
+  // `closed_at` da perda (`coalesce` do gatilho conservaria o valor velho).
+  let closedAtDoGanho: string | undefined;
+  if (entrandoEmGanho) {
+    const decidido = await closedAtParaGanho(supabase, authz.org.orgId, input.data_venda);
+    if (!decidido.ok) {
+      return fail("validation_failed", t(decidido.mensagem), 422, { requestId });
+    }
+    closedAtDoGanho = decidido.closedAt;
+  }
+
   // OCC update (Pattern B / Spec 09 §7.2). O motivo da perda entra NA MESMA
   // escrita que muda a etapa — nunca numa segunda, que teria janela.
   const { data: updated, error: updErr } = await supabase
@@ -216,16 +233,15 @@ export async function POST(
       ...veredito.patch,
       // O motivo de ganho sai NA MESMA escrita que muda a etapa — o mesmo
       // desenho do motivo da perda (#917): uma segunda escrita teria janela.
-      ...(stage.is_won && input.won_reason?.trim()
-        ? { won_reason: input.won_reason.trim() }
-        : {}),
+      ...(stage.is_won && input.won_reason?.trim() ? { won_reason: input.won_reason.trim() } : {}),
+      ...(closedAtDoGanho ? { closed_at: closedAtDoGanho } : {}),
       // O merge é AQUI, nunca num PATCH anterior: ver `custom_fields` em
       // `moveLeadSchema` — dois writes teriam janela e uma segunda OCC.
       ...(input.custom_fields
         ? {
             custom_fields: {
-              ...(((lead as { custom_fields?: Record<string, unknown> })
-                .custom_fields ?? {}) as Record<string, unknown>),
+              ...(((lead as { custom_fields?: Record<string, unknown> }).custom_fields ??
+                {}) as Record<string, unknown>),
               ...input.custom_fields,
             },
           }

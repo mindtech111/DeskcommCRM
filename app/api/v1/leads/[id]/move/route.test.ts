@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
@@ -40,8 +40,14 @@ function bancoFalso(
   stageExtra: Record<string, unknown> = {},
   /** `status` do lead (issue #1538); o padrão é aberto. */
   statusDoLead = "open",
+  /** `closed_at` anterior — um perdido que vira ganho não pode herdá-lo. */
+  closedAt: string | null = null,
 ) {
-  const banco = { updatedAt: CARREGADO, stageId: STAGE_A, ultimoPatch: null as Record<string, unknown> | null };
+  const banco = {
+    updatedAt: CARREGADO,
+    stageId: STAGE_A,
+    ultimoPatch: null as Record<string, unknown> | null,
+  };
   vi.mocked(emitLeadActivity).mockImplementation(async () => {
     banco.updatedAt = DEPOIS_DA_ATIVIDADE;
     return { ok: true } as never;
@@ -54,6 +60,7 @@ function bancoFalso(
     stage_id: banco.stageId,
     contact_id: null,
     status: statusDoLead,
+    closed_at: closedAt,
     updated_at: banco.updatedAt,
     custom_fields: {} as Record<string, unknown>,
     won_reason: null,
@@ -89,10 +96,21 @@ function bancoFalso(
       };
       return chain;
     }
+    if (tabela === "organizations") {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+      };
+      return chain;
+    }
     if (tabela === "crm_leads") {
       return {
         select: () => {
-          const leitura = { eq: () => leitura, maybeSingle: async () => ({ data: lead(), error: null }) };
+          const leitura = {
+            eq: () => leitura,
+            maybeSingle: async () => ({ data: lead(), error: null }),
+          };
           return leitura;
         },
         update: (valores: { stage_id: string } & Record<string, unknown>) => {
@@ -327,7 +345,9 @@ describe("POST /move num funil que retoma como novo negócio", () => {
     );
 
     expect(response.status).toBe(409);
-    const corpo = (await response.json()) as { error: { code: string; details?: Record<string, unknown> } };
+    const corpo = (await response.json()) as {
+      error: { code: string; details?: Record<string, unknown> };
+    };
     expect(corpo.error.code).toBe("reabertura_cria_novo");
     // A porta que resolve viaja no details, como no 422 do clone.
     expect(corpo.error.details?.use).toBe("/api/v1/leads/{id}/retomar");
@@ -339,7 +359,12 @@ describe("POST /move num funil que retoma como novo negócio", () => {
     const funil = {
       reabertura: "novo_negocio",
       fields: [
-        { key: "concorrente", label: "Concorrente", type: "text", obrigatorio_em: { etapas: [STAGE_B] } },
+        {
+          key: "concorrente",
+          label: "Concorrente",
+          type: "text",
+          obrigatorio_em: { etapas: [STAGE_B] },
+        },
       ],
     };
     vi.mocked(createClient).mockResolvedValue(bancoFalso(funil, {}, "lost") as never);
@@ -370,9 +395,146 @@ describe("POST /move num funil que retoma como novo negócio", () => {
   });
 });
 
+describe("POST /api/v1/leads/[id]/move — data da venda", () => {
+  // 9/12/2026 meio-dia em São Paulo. Novembro é o mês anterior; outubro não.
+  const AGORA = new Date("2026-12-09T15:00:00.000Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: AGORA });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("perdido que vira ganho com data_venda grava esse dia, não o closed_at da perda", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "lost", "2026-01-15T12:00:00.000Z");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({
+        stage_id: STAGE_B,
+        position_in_stage: 1500,
+        expected_updated_at: CARREGADO,
+        data_venda: "2026-11-25",
+      }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(falso.banco.ultimoPatch?.closed_at).toBe("2026-11-25T15:00:00.000Z");
+    expect(falso.banco.ultimoPatch?.stage_id).toBe(STAGE_B);
+  });
+
+  it("perdido que vira ganho sem data_venda usa o instante da ação, não a data da perda", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "lost", "2026-01-15T12:00:00.000Z");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({ stage_id: STAGE_B, position_in_stage: 1500, expected_updated_at: CARREGADO }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(falso.banco.ultimoPatch?.closed_at).toBe(AGORA.toISOString());
+  });
+
+  it("data no futuro é 422 e nada é gravado", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "open");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({
+        stage_id: STAGE_B,
+        position_in_stage: 1500,
+        expected_updated_at: CARREGADO,
+        data_venda: "2026-12-10",
+      }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(422);
+    const corpo = (await response.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("validation_failed");
+    expect(corpo.error.message).toMatch(/futuro/);
+    expect(falso.banco.ultimoPatch).toBeNull();
+  });
+
+  it("data anterior ao mês passado é 422 e nada é gravado", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "open");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({
+        stage_id: STAGE_B,
+        position_in_stage: 1500,
+        expected_updated_at: CARREGADO,
+        data_venda: "2026-10-31",
+      }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(422);
+    const corpo = (await response.json()) as { error: { message: string } };
+    expect(corpo.error.message).toMatch(/mês anterior/);
+    expect(falso.banco.ultimoPatch).toBeNull();
+  });
+
+  it("data_venda fora de um ganho novo é 422", async () => {
+    const falso = bancoFalso(null, { is_won: false }, "open");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({
+        stage_id: STAGE_B,
+        position_in_stage: 1500,
+        expected_updated_at: CARREGADO,
+        data_venda: "2026-12-09",
+      }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(422);
+    expect(falso.banco.ultimoPatch).toBeNull();
+  });
+
+  it("reabrir um ganho não manda closed_at — o gatilho é quem zera", async () => {
+    const falso = bancoFalso(null, {}, "won", "2026-11-25T15:00:00.000Z");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({ stage_id: STAGE_B, position_in_stage: 1500, expected_updated_at: CARREGADO }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(falso.banco.ultimoPatch?.closed_at).toBeUndefined();
+  });
+
+  it("reordenar um ganho não regrava closed_at", async () => {
+    const falso = bancoFalso(null, { is_won: true }, "won", "2026-11-25T15:00:00.000Z");
+    vi.mocked(createClient).mockResolvedValue(falso as never);
+    const { POST } = await import("./route");
+
+    const response = await POST(
+      request({ stage_id: STAGE_A, position_in_stage: 2500, expected_updated_at: CARREGADO }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(falso.banco.ultimoPatch?.closed_at).toBeUndefined();
+  });
+});
+
 // Este teste isola o handler; autoridade de suporte é exercitada na suíte própria.
 vi.mock("@/lib/impersonate/support", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/impersonate/support")>(),
+  ...(await importOriginal<typeof import("@/lib/impersonate/support")>()),
   requireSupportWrite: vi.fn(async () => null),
   authenticatedSessionId: vi.fn(async () => "f2200000-0000-4000-8000-000000000099"),
 }));

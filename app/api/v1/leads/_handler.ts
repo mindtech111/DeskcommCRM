@@ -13,7 +13,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
+import { roleAtLeast } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import {
+  DATA_VENDA_SEM_PERMISSAO,
+  DATA_VENDA_SO_GANHO,
+  closedAtParaGanho,
+  dataDaVendaLegivel,
+} from "@/lib/leads/data-da-venda";
 import { resolveOwnerPatch, type OwnerPatch, type OwnerPatchInput } from "@/lib/leads/owner-patch";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
 import { listaLegivel } from "@/lib/leads/activity-vocabulary";
@@ -867,6 +874,59 @@ export async function updateLeadHandler(
   );
 
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  // Antes/depois do DIA da venda, para a timeline. Fica vazio quando a data
+  // pedida já é a que está gravada — salvar de novo não é um acontecimento.
+  let historicoDaData: { antes: string; depois: string } | null = null;
+  if (input.data_venda !== undefined) {
+    // Gerente ou acima. O papel vem do ator já resolvido pela rota (sessão ou
+    // token) — esta função também atende o MCP, e um agente não corrige mês
+    // de painel por esta porta. Quem não tem papel no ator falha fechado.
+    const papel = "role" in ctx.actor ? ctx.actor.role : undefined;
+    if (!roleAtLeast(papel, "manager")) {
+      throw new ApiError(
+        403,
+        "forbidden_role",
+        undefined,
+        ctx.requestId,
+        traduzir(DATA_VENDA_SEM_PERMISSAO, ctx.idioma ?? "pt-BR"),
+      );
+    }
+    if ((existing as { status?: string }).status !== "won") {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        undefined,
+        ctx.requestId,
+        traduzir(DATA_VENDA_SO_GANHO, ctx.idioma ?? "pt-BR"),
+      );
+    }
+    const decidido = await closedAtParaGanho(
+      supabase,
+      ctx.organization_id,
+      input.data_venda,
+    );
+    if (!decidido.ok) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        undefined,
+        ctx.requestId,
+        traduzir(decidido.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
+    const antes = dataDaVendaLegivel(
+      (existing as { closed_at?: unknown }).closed_at,
+      decidido.fuso,
+    );
+    if (antes !== input.data_venda) {
+      // Só `closed_at`. A etapa não entra neste update: o gatilho de
+      // `lead.won` (`fn_emit_event_on_lead_change`) só emite quando o status
+      // muda, e `fn_crm_lead_close_on_stage` só roda em UPDATE OF stage_id.
+      // Corrigir a data não abre outra comanda de ganho.
+      patch.closed_at = decidido.closedAt;
+      historicoDaData = { antes, depois: input.data_venda };
+    }
+  }
   if (input.title !== undefined) patch.title = input.title;
   if (input.description !== undefined) patch.description = input.description;
   if (input.contact_id !== undefined) patch.contact_id = input.contact_id;
@@ -1027,8 +1087,15 @@ export async function updateLeadHandler(
     // NÃO confunda com a atividade de autorização vencida (wave 4), que mostra
     // antes-e-depois DE PROPÓSITO: lá o texto é a proposta do PRÓPRIO AGENTE,
     // escrita por máquina. A origem do texto é que decide, não a forma da frase.
-    reason: `Alterou ${listaLegivel(fields)}`,
-    payload: { fields },
+    // A data da venda é a exceção ao "reason não leva valor": o dia
+    // (AAAA-MM-DD) não é dado do titular. O nome do cliente continua de fora.
+    reason: historicoDaData
+      ? `Alterou ${listaLegivel(fields)}, de ${historicoDaData.antes} para ${historicoDaData.depois}`
+      : `Alterou ${listaLegivel(fields)}`,
+    payload: {
+      fields,
+      ...(historicoDaData ? { data_venda: historicoDaData } : {}),
+    },
   });
   if (!atividadeEdicao.ok) {
     // Rastro de mutação já ocorrida: falha BAIXO, mas contada (ver

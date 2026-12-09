@@ -33,6 +33,10 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import {
+  DATA_VENDA_INVALIDA,
+  closedAtParaGanho,
+} from "@/lib/leads/data-da-venda";
+import {
   razaoDaPerdaNaTimeline,
   recusaDeMotivoDaPerdaPeloBanco,
 } from "@/lib/leads/motivo-da-perda";
@@ -61,6 +65,12 @@ export interface EncerraDemandaInput {
   razaoNaTimeline?: string;
   /** Acrescentado ao `payload` da linha (ex.: para onde o negócio foi). */
   payloadNaTimeline?: Record<string, unknown>;
+  /**
+   * Dia da venda (`AAAA-MM-DD`), só no ganho. Vira `closed_at` às 12:00 no
+   * fuso da organização, no mesmo update da etapa. Ausente = o instante da
+   * ação. Negócio que já está ganho ignora o campo (a correção é o PATCH).
+   */
+  dataVenda?: string | null;
 }
 
 export interface DemandaEncerrada {
@@ -248,6 +258,28 @@ export async function encerraDemanda(
   // decidida acima, nunca do banco).
   if (input.desfecho === "won" && input.motivo?.trim()) {
     patch.won_reason = input.motivo.trim();
+  }
+  // O `closed_at` entra NA MESMA escrita da etapa. O gatilho
+  // `fn_crm_lead_close_on_stage` faz `coalesce(new.closed_at, now())` — sem
+  // este valor, um perdido que vira ganho herdaria a data da perda. Sem
+  // `dataVenda`, o instante é o da ação. Negócio que JÁ estava ganho saiu no
+  // retorno acima e não chega aqui: corrigir a data não redispara `lead.won`.
+  if (input.desfecho === "won") {
+    const decidido = await closedAtParaGanho(
+      supabase,
+      ctx.organization_id,
+      input.dataVenda?.trim() || undefined,
+    );
+    if (!decidido.ok) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        undefined,
+        ctx.requestId,
+        traduzir(decidido.mensagem || DATA_VENDA_INVALIDA, ctx.idioma ?? "pt-BR"),
+      );
+    }
+    patch.closed_at = decidido.closedAt;
   }
 
   const { error: updErr } = await supabase

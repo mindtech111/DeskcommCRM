@@ -1,6 +1,6 @@
 "use client";
 
-import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -15,9 +15,13 @@ import type { Lead } from "@/lib/types/leads";
 import { updateLeadSchema, type UpdateLeadInput } from "@/lib/schemas/leads";
 import { MOEDA_PADRAO, parseReaisToCents, simboloDaMoeda } from "@/lib/money";
 import { soChavesAlteradas } from "@/lib/leads/custom-fields-so-diff";
+import { dataDaVendaLegivel } from "@/lib/leads/data-da-venda";
+import { roleAtLeast } from "@/lib/auth/types";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
 import { ContactTagsEditor } from "@/components/inbox/ContactTagsEditor";
 import { EcoDoValor } from "./EcoDoValor";
+import { CampoDataDaVenda } from "./CampoDataDaVenda";
 
 /**
  * As etiquetas do negócio SAÍRAM deste formulário (#2979): quem as edita é o
@@ -60,6 +64,16 @@ function centsToReais(cents: number | null | undefined): string {
 export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCancel }: Props) {
   const t = useT();
   const org = useActiveOrg();
+  const { user, activeOrg } = useAuth();
+  const fuso = fusoUtilizavel(org?.timezone ?? activeOrg?.timezone);
+  const ganho = lead.status === "won";
+  // Dono da instalação (platform admin) e gerente/admin. Agente e leitor veem
+  // o dia e não o editam — o PATCH recusa os dois com 403.
+  const podeCorrigirData =
+    (user?.is_platform_admin === true && !user?.support) ||
+    roleAtLeast(activeOrg?.role ?? org?.role, "manager");
+  const dataGravada = ganho ? dataDaVendaLegivel(lead.closed_at, fuso) : "";
+  const [dataVenda, setDataVenda] = useState(dataGravada === "sem data" ? "" : dataGravada);
   // A moeda do negócio JÁ GRAVADO vence: trocar a moeda da empresa não
   // reescreve o que nasceu antes, e o cartão e o dossiê mostram a persistida.
   const moedaDoValor = lead.currency ?? org?.currency ?? MOEDA_PADRAO;
@@ -90,6 +104,8 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
     });
     setCustomFields(lead.custom_fields ?? {});
     setCamposCarregados(lead.custom_fields ?? {});
+    const dia = lead.status === "won" ? dataDaVendaLegivel(lead.closed_at, fuso) : "";
+    setDataVenda(dia === "sem data" ? "" : dia);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead.id]);
 
@@ -109,6 +125,11 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
       description: values.description.trim() ? values.description.trim() : null,
       value_cents: valueCents,
       expected_close_date: values.expected_close_date || null,
+      // Só quem pode corrigir, e só quando o dia mudou. Reenviar a mesma data
+      // num salvamento de título faria o agente levar 403 no pedido inteiro.
+      ...(ganho && podeCorrigirData && dataVenda && dataVenda !== (dataGravada === "sem data" ? "" : dataGravada)
+        ? { data_venda: dataVenda }
+        : {}),
       // Só o que a pessoa alterou (issue #2132) — o merge continua do servidor.
       ...(fieldDefs.length > 0
         ? { custom_fields: soChavesAlteradas(camposCarregados, customFields) }
@@ -180,6 +201,16 @@ export function LeadFieldsForm({ lead, pipelineId, fieldDefs = [], onSaved, onCa
             />
           </div>
         </div>
+
+        {ganho && (
+          <CampoDataDaVenda
+            id="data_venda"
+            value={dataVenda}
+            onChange={podeCorrigirData ? setDataVenda : undefined}
+            fuso={fuso}
+            readOnly={!podeCorrigirData}
+          />
+        )}
 
         <div className="space-y-2">
           {/* A etiqueta do NEGÓCIO (#2979): o MESMO editor do Inbox, gravando

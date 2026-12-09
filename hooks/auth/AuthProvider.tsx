@@ -13,6 +13,7 @@ import { definirOrgDaAba } from "@/lib/auth/org-da-aba";
 import { createClient, resetRealtimeAuthentication } from "@/lib/supabase/browser";
 import type { AuthUser, ActiveOrg, Role } from "@/lib/auth/types";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 interface AuthCtx {
   user: AuthUser;
@@ -63,7 +64,9 @@ export function AuthProvider({
       const result = await response.json();
       if (result.data.signature !== expected) window.location.reload();
     };
-    const timer = setInterval(() => { void check(); }, 15000);
+    const timer = setInterval(() => {
+      void check();
+    }, 15000);
     return () => clearInterval(timer);
   }, [user.support]);
 
@@ -98,9 +101,15 @@ export function AuthProvider({
     [user, activeOrg, refreshing],
   );
 
-  return <Ctx.Provider value={value}>
-    <Providers key={`${user.id}:${activeOrg?.orgId ?? "none"}:${user.support?.id ?? "normal"}:${user.support?.access_mode ?? ""}`}>{children}</Providers>
-  </Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <Providers
+        key={`${user.id}:${activeOrg?.orgId ?? "none"}:${user.support?.id ?? "normal"}:${user.support?.access_mode ?? ""}`}
+      >
+        {children}
+      </Providers>
+    </Ctx.Provider>
+  );
 }
 
 export function useAuth(): AuthCtx {
@@ -115,6 +124,18 @@ export function useUser(): AuthUser {
 
 export function useActiveOrg(): ActiveOrg | null {
   return useAuth().activeOrg;
+}
+
+/**
+ * O fuso da organização para quem desenha um dia (a data da venda).
+ *
+ * Não lança fora do `AuthProvider`: os testes do quadro montam o board sem a
+ * árvore de auth, e um throw ali derruba a suíte inteira. Sem contexto, cai no
+ * padrão — o mesmo piso de `fusoUtilizavel`.
+ */
+export function useFusoDaOrg(): string {
+  const ctx = useContext(Ctx);
+  return fusoUtilizavel(ctx?.activeOrg?.timezone);
 }
 
 /**

@@ -37,6 +37,7 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { post, get, patch: vi.fn() } })
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   usePermission: (chave: string) => chave === "pipeline.move_card",
+  useFusoDaOrg: () => "America/Sao_Paulo",
 }));
 vi.mock("@/hooks/kanban/useUpdateLead", () => ({
   useWinLead: () => ({ mutate: vi.fn(), isPending: false }),
@@ -128,7 +129,9 @@ describe("menu do card — submenu Responsável (#2702)", () => {
     // body, ele deixa de ser cortado pelo `overflow-hidden`/`translate` do pai.
     // O pai é o menu que guarda as ações do card — identificado pelo conteúdo,
     // não pelo nome acessível (que depende do accname do browser).
-    const menuPai = screen.getByRole("menuitem", { name: "Editar" }).closest<HTMLElement>('[role="menu"]')!;
+    const menuPai = screen
+      .getByRole("menuitem", { name: "Editar" })
+      .closest<HTMLElement>('[role="menu"]')!;
     expect(subMenu).not.toBe(menuPai);
     expect(menuPai.contains(subMenu)).toBe(false);
     expect(document.body.contains(subMenu)).toBe(true);
@@ -151,7 +154,9 @@ describe("menu do card — submenu Responsável (#2702)", () => {
 
     // O pai é o menu que guarda as ações do card — identificado pelo conteúdo,
     // não pelo nome acessível (que depende do accname do browser).
-    const menuPai = screen.getByRole("menuitem", { name: "Editar" }).closest<HTMLElement>('[role="menu"]')!;
+    const menuPai = screen
+      .getByRole("menuitem", { name: "Editar" })
+      .closest<HTMLElement>('[role="menu"]')!;
     expect(menuPai.contains(subMenu)).toBe(false);
     expect(document.body.contains(subMenu)).toBe(true);
     expect(zIndexDe(subMenu)).toBeGreaterThan(zIndexDe(menuPai));
