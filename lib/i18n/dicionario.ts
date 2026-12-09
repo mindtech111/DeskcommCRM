@@ -16561,6 +16561,8 @@ export const DICIONARIO: Traducoes = {
   "A etapa de destino é de ganho ou de perda. O encerramento do ciclo precisa de uma etapa em aberto.": { es: "La etapa de destino es de ganado o de perdido. Cerrar el ciclo necesita una etapa abierta." },
   "Só um negócio em aberto pode encerrar o ciclo.": { es: "Solo un negocio abierto puede cerrar el ciclo." },
   "Ciclo encerrado": { es: "Ciclo cerrado" },
+  "com o ciclo encerrado.": { es: "con el ciclo cerrado." },
+  "já fechados foram deixados.": { es: "ya cerrados se dejaron como estaban." },
 };
 
 

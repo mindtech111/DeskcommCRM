@@ -24,9 +24,10 @@ const mocks = vi.hoisted(() => ({
     },
   } as unknown,
   contatos: {
+    total: { mensagens: 5, contatos: 3 },
     por_usuario: [{ usuario_id: "u1", nome: "Ana", mensagens: 4, contatos: 3 }],
     por_numero: [
-      { sessao_id: "s1", nome: "Recepção", numero: "+5511999990000", mensagens: 1, contatos: 1 },
+      { sessao_id: "s1", nome: "Recepção", numero: "+5511999990000", mensagens: 5, contatos: 3 },
     ],
   } as unknown,
   erroContatos: null as { message: string } | null,
@@ -80,9 +81,10 @@ beforeEach(() => {
   mocks.paradas = [];
   mocks.erroContatos = null;
   mocks.contatos = {
+    total: { mensagens: 5, contatos: 3 },
     por_usuario: [{ usuario_id: "u1", nome: "Ana", mensagens: 4, contatos: 3 }],
     por_numero: [
-      { sessao_id: "s1", nome: "Recepção", numero: "+5511999990000", mensagens: 1, contatos: 1 },
+      { sessao_id: "s1", nome: "Recepção", numero: "+5511999990000", mensagens: 5, contatos: 3 },
     ],
   };
 });
@@ -95,9 +97,11 @@ describe("resumo diário — contatos feitos ontem", () => {
     const envio = mocks.enviar.mock.calls[0]?.[0] as Envio | undefined;
     if (!envio?.html || !envio.text) throw new Error("envio incompleto");
     expect(envio.html).toContain("Contatos feitos ontem");
+    expect(envio.html).toContain("Total da equipe:");
+    expect(envio.html).toContain("5 mensagens, 3 contatos");
     expect(envio.html).toContain("Enviadas pelo CRM");
+    expect(envio.html).toContain("Por número (CRM e celular)");
     expect(envio.html).toContain("Ana");
-    expect(envio.html).toContain("Enviadas pelo celular da clínica");
     expect(envio.html).toContain("Recepção");
     expect(envio.html).not.toContain("Paciente Silva");
     expect(envio.text).toContain("Ana: 4 mensagens, 3 contatos");

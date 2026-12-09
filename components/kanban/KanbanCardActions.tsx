@@ -191,7 +191,7 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
           >
             {t("Marcar como perdido")}
           </DropdownMenuItem>
-          {canAssign && lead.status !== "won" && lead.status !== "lost" && (
+          {canAssign && (
             <DropdownMenuItem
               onSelect={() => {
                 setCicloAberto(true);

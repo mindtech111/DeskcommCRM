@@ -164,6 +164,7 @@ async function contar() {
     await client.query("commit");
     return rows[0].j as {
       erro?: string;
+      total: { mensagens: number; contatos: number };
       por_usuario: Array<{ nome: string; mensagens: number; contatos: number }>;
       por_numero: Array<{ nome: string; numero: string; mensagens: number; contatos: number }>;
     };
@@ -181,14 +182,17 @@ it("por usuário conta só o que a pessoa mandou pelo CRM, com contatos distinto
   expect(anaLinha).toMatchObject({ mensagens: 3, contatos: 2 });
   expect(biaLinha).toMatchObject({ mensagens: 1, contatos: 1 });
   expect(JSON.stringify(j)).not.toContain("Paciente");
+  // 4 mensagens do CRM + 3 do celular. Os três contatos, cada um uma vez,
+  // mesmo quem recebeu pelos dois caminhos.
+  expect(j.total).toEqual({ mensagens: 7, contatos: 3 });
 });
 
-it("por número conta o celular, separado por sessão", async () => {
+it("por número soma CRM e celular na mesma sessão", async () => {
   const j = await contar();
   const recepcao = j.por_numero.find((l) => l.numero === "+5511999990000");
   const financeiro = j.por_numero.find((l) => l.numero === "+5511888880000");
-  expect(recepcao).toMatchObject({ nome: "Recepção", mensagens: 2, contatos: 2 });
-  expect(financeiro).toMatchObject({ nome: "Financeiro", mensagens: 1, contatos: 1 });
+  expect(recepcao).toMatchObject({ nome: "Recepção", mensagens: 5, contatos: 2 });
+  expect(financeiro).toMatchObject({ nome: "Financeiro", mensagens: 2, contatos: 1 });
 });
 
 it("sem o papel service_role a função não devolve a conta", async () => {

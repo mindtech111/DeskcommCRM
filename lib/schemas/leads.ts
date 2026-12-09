@@ -316,6 +316,11 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
     lead_ids: z.array(z.string().uuid()).min(1).max(50),
     params: z.object({}).optional(),
   }),
+  z.object({
+    action: z.literal("encerrar_ciclo"),
+    lead_ids: z.array(z.string().uuid()).min(1).max(50),
+    params: z.object({}).optional(),
+  }),
 ]);
 export type BulkLeadActionInput = z.infer<typeof bulkLeadActionSchema>;
 

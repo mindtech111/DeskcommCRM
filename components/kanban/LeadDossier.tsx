@@ -82,7 +82,7 @@ export function LeadDossier({
     (activeOrg ? ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent : false);
   const podeMover = usePermission("pipeline.move_card");
   const [cicloAberto, setCicloAberto] = useState(false);
-  const cicloAbertoNoNegocio = podeMover && lead.status !== "won" && lead.status !== "lost";
+  const cicloAbertoNoNegocio = podeMover;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

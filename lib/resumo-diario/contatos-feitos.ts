@@ -20,12 +20,25 @@ export interface LinhaDeNumero {
   contatos: number;
 }
 
+export interface TotalDaEquipe {
+  mensagens: number;
+  contatos: number;
+}
+
 export interface ContatosFeitos {
+  /** CRM e celular juntos. O contato alcançado pelos dois conta uma vez. */
+  total: TotalDaEquipe;
+  /** Só o que saiu pelo CRM (`sent_via = user`). */
   por_usuario: LinhaDeUsuario[];
+  /** CRM e celular, por número conectado. */
   por_numero: LinhaDeNumero[];
 }
 
-export const CONTATOS_FEITOS_VAZIO: ContatosFeitos = { por_usuario: [], por_numero: [] };
+export const CONTATOS_FEITOS_VAZIO: ContatosFeitos = {
+  total: { mensagens: 0, contatos: 0 },
+  por_usuario: [],
+  por_numero: [],
+};
 
 function numero(valor: unknown): number {
   return typeof valor === "number" && Number.isFinite(valor) ? valor : 0;
@@ -38,11 +51,25 @@ function texto(valor: unknown, reserva: string): string {
 /** O jsonb da função, no formato que o e-mail desenha. Lixo vira lista vazia. */
 export function leContatosFeitos(bruto: unknown): ContatosFeitos | null {
   if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
-  const raiz = bruto as { erro?: unknown; por_usuario?: unknown; por_numero?: unknown };
+  const raiz = bruto as {
+    erro?: unknown;
+    total?: unknown;
+    por_usuario?: unknown;
+    por_numero?: unknown;
+  };
   if (raiz.erro) return null;
+  const totalBruto =
+    raiz.total && typeof raiz.total === "object" && !Array.isArray(raiz.total)
+      ? (raiz.total as Partial<TotalDaEquipe>)
+      : null;
+  if (!totalBruto) return null;
   const usuarios = Array.isArray(raiz.por_usuario) ? raiz.por_usuario : [];
   const numeros = Array.isArray(raiz.por_numero) ? raiz.por_numero : [];
   return {
+    total: {
+      mensagens: numero(totalBruto.mensagens),
+      contatos: numero(totalBruto.contatos),
+    },
     por_usuario: usuarios.flatMap((item) => {
       if (!item || typeof item !== "object") return [];
       const linha = item as Partial<LinhaDeUsuario>;
@@ -110,10 +137,11 @@ export function htmlContatosFeitos(dados: ContatosFeitos, formatar: (n: number) 
   }));
   return [
     `<h3 style="font-size:14px;margin:16px 0 6px">Contatos feitos ontem</h3>`,
+    `<p style="margin:0 0 8px"><strong>Total da equipe:</strong> ${formatar(dados.total.mensagens)} mensagens, ${formatar(dados.total.contatos)} contatos</p>`,
     `<p style="margin:0 0 4px;font-size:13px">Enviadas pelo CRM</p>`,
     `<table style="border-collapse:collapse">${linhas(pessoas, "Nenhuma mensagem pelo CRM.", formatar)}</table>`,
-    `<p style="margin:10px 0 4px;font-size:13px">Enviadas pelo celular da clínica</p>`,
-    `<table style="border-collapse:collapse">${linhas(numeros, "Nenhuma mensagem pelo celular.", formatar)}</table>`,
+    `<p style="margin:10px 0 4px;font-size:13px">Por número (CRM e celular)</p>`,
+    `<table style="border-collapse:collapse">${linhas(numeros, "Nenhuma mensagem por número.", formatar)}</table>`,
   ].join("");
 }
 
@@ -126,7 +154,7 @@ export function textoContatosFeitos(dados: ContatosFeitos): string[] {
         );
   const numeros =
     dados.por_numero.length === 0
-      ? ["Enviadas pelo celular da clínica: nenhuma"]
+      ? ["Por número (CRM e celular): nenhuma"]
       : dados.por_numero.map((linha) => {
           const rotulo =
             linha.numero && linha.numero !== linha.nome
@@ -136,9 +164,10 @@ export function textoContatosFeitos(dados: ContatosFeitos): string[] {
         });
   return [
     "Contatos feitos ontem",
+    `Total da equipe: ${dados.total.mensagens} mensagens, ${dados.total.contatos} contatos`,
     "Enviadas pelo CRM",
     ...pessoas,
-    "Enviadas pelo celular da clínica",
+    "Por número (CRM e celular)",
     ...numeros,
   ];
 }

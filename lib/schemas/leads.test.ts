@@ -99,6 +99,15 @@ describe("bulkLeadActionSchema", () => {
     expect(r.success).toBe(true);
   });
 
+  it("accepts encerrar_ciclo without a stage id", () => {
+    const r = bulkLeadActionSchema.safeParse({
+      action: "encerrar_ciclo",
+      lead_ids: [UUID, UUID2],
+      params: {},
+    });
+    expect(r.success).toBe(true);
+  });
+
   it("rejects unknown action", () => {
     const r = bulkLeadActionSchema.safeParse({
       action: "explode",

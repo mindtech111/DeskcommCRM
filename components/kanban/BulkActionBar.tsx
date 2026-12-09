@@ -67,6 +67,8 @@ export function BulkActionBar({
   const vocab = resolveVocabulary(vocabulary);
   const bulk = useBulkAction(pipelineId);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [cicloAberto, setCicloAberto] = useState(false);
+  const [etapaDoCiclo, setEtapaDoCiclo] = useState("Follow-up de eventos");
   const [loseOpen, setLoseOpen] = useState(false);
   const [tagInput, setTagInput] = useState("");
   // D10: só olha propostas quando a confirmação de excluir abre, e no máximo
@@ -246,6 +248,24 @@ export function BulkActionBar({
           </DropdownMenuContent>
         </DropdownMenu>
 
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setCicloAberto(true);
+            void apiClient
+              .get<{ data: { etapa?: string } }>("/api/v1/settings/encerrar-ciclo")
+              .then((resposta) => {
+                const nome = resposta.data?.etapa?.trim();
+                if (nome) setEtapaDoCiclo(nome);
+              })
+              .catch(() => undefined);
+          }}
+          disabled={bulk.isPending}
+        >
+          {t("Encerrar ciclo")}
+        </Button>
+
         {/* Extraído do PR #418 (@clinicacentrodosorrisosc-code): a lista de
             atendentes. Antes só dava para atribuir a SI MESMO, e "redistribuir
             a carteira" — o caso que faz a ação em lote existir — era o único
@@ -358,6 +378,49 @@ export function BulkActionBar({
           {t("Cancelar")}
         </Button>
       </div>
+
+      <Dialog open={cicloAberto} onOpenChange={setCicloAberto}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Encerrar ciclo?")}</DialogTitle>
+            <DialogDescription>
+              {t(
+                "As tarefas pendentes criadas pela cadência deste negócio serão marcadas como Cancelada. Tarefas feitas à mão continuam.",
+              )}{" "}
+              {t("O negócio vai para a etapa")} {etapaDoCiclo}.{" "}
+              {t("Não confirmar mantém o ciclo.")} {rotuloDaContagem}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setCicloAberto(false)} disabled={bulk.isPending}>
+              {t("Continuar ciclo")}
+            </Button>
+            <Button
+              onClick={() => {
+                bulk.mutate(
+                  { action: "encerrar_ciclo", lead_ids: selectedIds, params: {} },
+                  {
+                    onSuccess: (res) => {
+                      const n = res.data.updated_count;
+                      const pulados = res.data.ignorados ?? 0;
+                      toast.success(
+                        pulados > 0
+                          ? `${n} ${t("com o ciclo encerrado.")} ${pulados} ${t("já fechados foram deixados.")}`
+                          : `${n} ${t("com o ciclo encerrado.")}`,
+                      );
+                      setCicloAberto(false);
+                      onClear();
+                    },
+                  },
+                );
+              }}
+              disabled={bulk.isPending}
+            >
+              {t("Encerrar ciclo")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>
