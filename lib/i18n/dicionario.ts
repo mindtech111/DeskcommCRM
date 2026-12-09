@@ -16527,6 +16527,25 @@ export const DICIONARIO: Traducoes = {
   "A data da venda deve ser AAAA-MM-DD.": {
     es: "La fecha de la venta debe ser AAAA-MM-DD.",
   },
+  "Nenhuma compra registrada.": { es: "Ninguna compra registrada." },
+  "Negócios em aberto ou perdidos não entram nesta lista.": {
+    es: "Los negocios abiertos o perdidos no entran en esta lista.",
+  },
+  "Total comprado": { es: "Total comprado" },
+  "Número de compras": { es: "Número de compras" },
+  "Primeira compra": { es: "Primera compra" },
+  "Última compra": { es: "Última compra" },
+  "Intervalo médio": { es: "Intervalo promedio" },
+  "Há compras mais antigas do que esta lista mostra. Os totais são só das que aparecem.": {
+    es: "Hay compras más antiguas que las que muestra esta lista. Los totales son solo de las que aparecen.",
+  },
+  "Compras deste contato": { es: "Compras de este contacto" },
+  "Tipo de compra": { es: "Tipo de compra" },
+  "Desde a anterior": { es: "Desde la anterior" },
+  "Possível venda duplicada": { es: "Posible venta duplicada" },
+  "Erro ao carregar as compras.": { es: "Error al cargar las compras." },
+  "mesmo dia": { es: "el mismo día" },
+  "Adicionar tipo de compra": { es: "Agregar tipo de compra" },
 };
 
 
