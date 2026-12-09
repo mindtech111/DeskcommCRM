@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Compras do contato",
+    "subtitle": "Leitura dos negócios ganhos na ficha. Não alimenta o painel comercial nem o resumo do CEO.",
+    "output": "compras-do-contato.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "dados", "label": "Banco" },
+    { "id": "regra", "label": "Regra" },
+    { "id": "tela", "label": "Tela" }
+  ],
+  "mainPath": ["ganhos", "rota", "agregacao", "aba", "negocio"],
+  "nodes": [
+    {
+      "id": "ganhos",
+      "lane": "dados",
+      "col": 1,
+      "type": "database",
+      "label": "crm_leads ganhos",
+      "sublabel": "value_cents, closed_at, custom_fields"
+    },
+    {
+      "id": "rls",
+      "lane": "regra",
+      "col": 1,
+      "type": "security",
+      "label": "sessão + fn_can_view_lead",
+      "sublabel": "service role não lê esta lista"
+    },
+    {
+      "id": "campo",
+      "lane": "dados",
+      "col": 1,
+      "type": "config",
+      "label": "Tipo de compra",
+      "sublabel": "settings.fields do funil"
+    },
+    {
+      "id": "rota",
+      "lane": "regra",
+      "col": 2,
+      "type": "api",
+      "label": "GET /contacts/:id/compras",
+      "sublabel": "viewer, só status won"
+    },
+    {
+      "id": "agregacao",
+      "lane": "regra",
+      "col": 3,
+      "type": "lib",
+      "label": "agregarCompras",
+      "sublabel": "total, intervalo, duplicata em 60 dias"
+    },
+    {
+      "id": "aba",
+      "lane": "tela",
+      "col": 4,
+      "type": "frontend",
+      "label": "Aba Compras",
+      "sublabel": "ficha do contato"
+    },
+    {
+      "id": "negocio",
+      "lane": "tela",
+      "col": 5,
+      "type": "frontend",
+      "label": "Negócio no funil",
+      "sublabel": "/app/pipelines/:id?lead="
+    },
+    {
+      "id": "editor",
+      "lane": "tela",
+      "col": 2,
+      "type": "frontend",
+      "label": "Funis › campos",
+      "sublabel": "botão Adicionar tipo de compra"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "ganhos",
+      "to": "rota",
+      "label": "contact_id + organization_id da sessão"
+    },
+    { "id": "e2", "from": "rls", "to": "rota", "label": "o que o papel já pode ver" },
+    { "id": "e3", "from": "rota", "to": "agregacao", "label": "só os ganhos que voltaram" },
+    { "id": "e4", "from": "agregacao", "to": "aba", "label": "total, datas, lista" },
+    { "id": "e5", "from": "aba", "to": "negocio", "label": "cada linha abre o negócio" },
+    { "id": "e6", "from": "editor", "to": "campo", "label": "save do funil, sem migration" },
+    { "id": "e7", "from": "campo", "to": "ganhos", "label": "custom_fields.tipo_de_compra" },
+    { "id": "e8", "from": "ganhos", "to": "agregacao", "label": "rótulo do tipo, quando existe" }
+  ]
+}

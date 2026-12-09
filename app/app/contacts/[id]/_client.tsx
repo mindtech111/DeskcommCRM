@@ -39,6 +39,7 @@ import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useDefaultPipeline } from "@/hooks/pipelines/useDefaultPipeline";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { ComprasDoContato } from "@/components/contacts/ComprasDoContato";
 import { TimelineView } from "@/components/contacts/TimelineView";
 import { EditContactDialog } from "@/components/contacts/EditContactDialog";
 import { CartaoDaCarteira } from "@/components/contacts/CartaoDaCarteira";
@@ -368,6 +369,7 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [] }: Props) 
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">{t("Visão geral")}</TabsTrigger>
+          <TabsTrigger value="compras">{t("Compras")}</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           {isAdmin && <TabsTrigger value="lgpd">LGPD</TabsTrigger>}
         </TabsList>
@@ -508,6 +510,10 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [] }: Props) 
               />
             </div>
           ))}
+        </TabsContent>
+
+        <TabsContent value="compras" className="mt-4">
+          <ComprasDoContato contactId={contactId} />
         </TabsContent>
 
         <TabsContent value="timeline" className="mt-4">
