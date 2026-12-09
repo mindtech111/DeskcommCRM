@@ -38,6 +38,8 @@ function gravaLeadNoQuadro(
 
 interface WinArgs {
   leadId: string;
+  /** Dia da venda (`AAAA-MM-DD`). Ausente = o instante do clique. */
+  dataVenda?: string;
 }
 interface LoseArgs {
   leadId: string;
@@ -48,9 +50,11 @@ export function useWinLead(pipelineId: string) {
   const qc = useQueryClient();
   const queryKey = ["board", pipelineId] as const;
   return useMutation({
-    mutationFn: async ({ leadId }: WinArgs) => {
+    mutationFn: async ({ leadId, dataVenda }: WinArgs) => {
       marcarEcoLocal(leadId);
-      return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/win`, {});
+      return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/win`, {
+        ...(dataVenda ? { data_venda: dataVenda } : {}),
+      });
     },
     onSuccess: (res, { leadId }) => {
       gravaLeadNoQuadro(qc, queryKey, leadId, res?.data);

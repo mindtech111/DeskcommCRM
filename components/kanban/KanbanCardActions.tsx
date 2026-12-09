@@ -28,7 +28,8 @@ import { useBulkAction } from "@/hooks/kanban/useBulkAction";
 import { usePropostaEnviadaDoLead } from "@/hooks/kanban/usePropostaEnviadaDoLead";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useAssignableAgents } from "@/hooks/kanban/useAssignableAgents";
-import { usePermission } from "@/hooks/auth/AuthProvider";
+import { useFusoDaOrg, usePermission } from "@/hooks/auth/AuthProvider";
+import { DataDaVendaDialog } from "./CampoDataDaVenda";
 import { LoseLeadDialog } from "./LoseLeadDialog";
 import { MoveToOtherPipelineDialog } from "./MoveToOtherPipelineDialog";
 import { EditLeadDialog } from "./EditLeadDialog";
@@ -42,6 +43,10 @@ interface KanbanCardActionsProps {
 export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) {
   const t = useT();
   const [loseOpen, setLoseOpen] = useState(false);
+  const [ganhoAberto, setGanhoAberto] = useState(false);
+  // Cada abertura remonta o diálogo com "hoje" de novo, sem efeito.
+  const [geracaoDoGanho, setGeracaoDoGanho] = useState(0);
+  const fuso = useFusoDaOrg();
   const [moveOpen, setMoveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -104,17 +109,14 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
             // Visível por padrão e escondido até o hover SÓ onde existe hover:
             // no toque não há hover, e `opacity-0` deixava o menu inalcançável.
             // Mesmo padrão de `components/inbox/MessageBubble.tsx`.
-            className="h-7 w-7 shrink-0 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            className="h-7 w-7 shrink-0 opacity-100 transition-opacity focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
             onClick={(e) => e.stopPropagation()}
             aria-label={t("Ações do lead")}
           >
             <DotsThree size={16} weight="bold" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
           <DropdownMenuItem
             onSelect={() => {
               setEditOpen(true);
@@ -168,7 +170,14 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
           <DropdownMenuItem
             disabled={winMutation.isPending}
             onSelect={() => {
-              winMutation.mutate({ leadId: lead.id });
+              // Já ganho: o endpoint é idempotente e não troca a data. Corrigir
+              // o dia é o formulário do negócio, não este atalho.
+              if (lead.status === "won") {
+                winMutation.mutate({ leadId: lead.id });
+                return;
+              }
+              setGeracaoDoGanho((n) => n + 1);
+              setGanhoAberto(true);
             }}
           >
             {t("Marcar como ganho")}
@@ -220,6 +229,20 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
         fechar por engano é justamente o gesto que a confirmação existe para
         impedir.
       */}
+      <DataDaVendaDialog
+        key={geracaoDoGanho}
+        open={ganhoAberto}
+        onOpenChange={setGanhoAberto}
+        fuso={fuso}
+        pending={winMutation.isPending}
+        onConfirmar={(dataVenda) => {
+          winMutation.mutate(
+            { leadId: lead.id, dataVenda },
+            { onSuccess: () => setGanhoAberto(false) },
+          );
+        }}
+      />
+
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
@@ -231,8 +254,9 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
               {propostaEnviada && (
                 <>
                   {" "}
-                  {t("O negócio some; a proposta")} {String(propostaEnviada.numero).padStart(4, "0")}/
-                  {propostaEnviada.ano} {t("continua em Propostas")}.
+                  {t("O negócio some; a proposta")}{" "}
+                  {String(propostaEnviada.numero).padStart(4, "0")}/{propostaEnviada.ano}{" "}
+                  {t("continua em Propostas")}.
                 </>
               )}
             </AlertDialogDescription>

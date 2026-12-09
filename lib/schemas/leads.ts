@@ -19,6 +19,14 @@ const flexibleTimestamp = z
   .min(10)
   .refine((s) => !Number.isNaN(Date.parse(s)), "expected_updated_at deve ser um timestamp válido");
 
+/**
+ * O dia da venda, `AAAA-MM-DD`. Quem decide se a data cabe na janela (mês
+ * atual e o anterior, no fuso da organização) é `lib/leads/data-da-venda.ts` —
+ * aqui só se aceita o formato, para um "31/11" não virar 422 de schema com
+ * texto diferente do 422 de negócio.
+ */
+const dataVendaSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
 export const moveLeadSchema = z.object({
   stage_id: z.string().uuid(),
   position_in_stage: z.number().finite(),
@@ -51,6 +59,12 @@ export const moveLeadSchema = z.object({
    * segunda tentativa passa na mesma régua que a primeira recusou.
    */
   custom_fields: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * A data da venda, só quando o destino é etapa de ganho e o negócio ainda
+   * não estava ganho. Fora desse caso a rota recusa — corrigir a data de um
+   * ganho já fechado é o PATCH, e é gerente ou acima.
+   */
+  data_venda: dataVendaSchema.optional(),
 });
 export type MoveLeadInput = z.infer<typeof moveLeadSchema>;
 
@@ -69,7 +83,12 @@ export const cloneLeadSchema = z.object({
 });
 export type CloneLeadInput = z.infer<typeof cloneLeadSchema>;
 
-export const winLeadSchema = z.object({}).passthrough();
+export const winLeadSchema = z.object({
+  /** Motivo do ganho. A obrigatoriedade continua em `campos-exigidos.ts`. */
+  won_reason: z.string().max(500).optional(),
+  /** Dia da venda (`AAAA-MM-DD`). Ausente = o instante da ação, como hoje. */
+  data_venda: dataVendaSchema.optional(),
+});
 export type WinLeadInput = z.infer<typeof winLeadSchema>;
 
 /**
@@ -137,7 +156,13 @@ export type CanonicalLostReason = (typeof CANONICAL_LOST_REASONS)[number];
  * de `fn_attendant_metrics`; categoriá-lo seria abrir a porta de contar
  * transferência como perda comercial.
  */
-export const CATEGORIAS_DE_PERDA = ["Cliente", "Concorrência", "Mérito", "Nós", "Ausência"] as const;
+export const CATEGORIAS_DE_PERDA = [
+  "Cliente",
+  "Concorrência",
+  "Mérito",
+  "Nós",
+  "Ausência",
+] as const;
 export type CategoriaDePerda = (typeof CATEGORIAS_DE_PERDA)[number];
 
 /**
@@ -239,6 +264,12 @@ export const updateLeadSchema = z.object({
     .optional(),
   tags: z.array(z.string()).optional(),
   custom_fields: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * Corrige a data de um negócio JÁ ganho. Vira `closed_at` (meio-dia no fuso
+   * da organização). Quem pode é gerente ou acima — a rota recusa o resto com
+   * 403. Não muda etapa, então não redispara `lead.won`.
+   */
+  data_venda: dataVendaSchema.optional(),
 });
 export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
 
@@ -282,7 +313,6 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 export type BulkLeadActionInput = z.infer<typeof bulkLeadActionSchema>;
-
 
 /**
  * retomarLeadSchema → POST /api/v1/leads/{id}/retomar (issue #1538).

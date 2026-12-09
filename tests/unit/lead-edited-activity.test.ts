@@ -48,6 +48,7 @@ describe("a edição humana na timeline", () => {
       "value_cents",
       "owner_user_id",
       "expected_close_date",
+      "closed_at",
       "tags",
     ]) {
       expect(listaLegivel([coluna])).not.toBe(coluna);

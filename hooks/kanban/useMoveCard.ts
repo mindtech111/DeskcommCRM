@@ -19,6 +19,14 @@ interface MoveArgs {
   customFields?: Record<string, unknown>;
   /** O motivo do ganho coletado pelo mesmo diálogo, quando o destino fecha. */
   wonReason?: string;
+  /** Dia da venda (`AAAA-MM-DD`), só no ganho novo. */
+  dataVenda?: string;
+  /**
+   * O destino é um ganho novo. Não vai no corpo: o 422 de campos obrigatórios
+   * devolve estes mesmos argumentos, e o diálogo precisa saber que a data
+   * continua na pergunta.
+   */
+  pedeDataDaVenda?: boolean;
 }
 
 /**
@@ -38,7 +46,14 @@ export interface RetomadaPendente {
 export interface RecusaDeCampos {
   /** Os argumentos originais do move — o diálogo só acrescenta o que coletou. */
   args: MoveArgs;
-  faltando: { chave: string; rotulo: string; tipo?: string; opcoes?: { value: string; label: string }[] }[];
+  faltando: {
+    chave: string;
+    rotulo: string;
+    tipo?: string;
+    opcoes?: { value: string; label: string }[];
+  }[];
+  /** Destino é etapa de ganho e o negócio ainda não estava ganho. */
+  pedeDataDaVenda?: boolean;
 }
 
 interface OpcoesDeMove {
@@ -71,6 +86,7 @@ export function useMoveCard(pipelineId: string, opcoes: OpcoesDeMove = {}) {
         expected_updated_at: args.expectedUpdatedAt,
         ...(args.customFields ? { custom_fields: args.customFields } : {}),
         ...(args.wonReason !== undefined ? { won_reason: args.wonReason } : {}),
+        ...(args.dataVenda ? { data_venda: args.dataVenda } : {}),
       });
     },
     onMutate: async (args) => {
@@ -123,11 +139,19 @@ export function useMoveCard(pipelineId: string, opcoes: OpcoesDeMove = {}) {
       // MESMO `expected_updated_at`, porque a recusa veio antes de qualquer
       // escrita — não há segundo carimbo para recolher.
       const faltando = (err instanceof ApiError ? err.details?.faltando : undefined) as
-        | RecusaDeCampos["faltando"]
-        | undefined;
-      if (err instanceof ApiError && err.status === 422 && Array.isArray(faltando) && faltando.length > 0) {
+        RecusaDeCampos["faltando"] | undefined;
+      if (
+        err instanceof ApiError &&
+        err.status === 422 &&
+        Array.isArray(faltando) &&
+        faltando.length > 0
+      ) {
         if (opcoes.onCamposFaltando) {
-          opcoes.onCamposFaltando({ args, faltando });
+          opcoes.onCamposFaltando({
+            args,
+            faltando,
+            pedeDataDaVenda: args.pedeDataDaVenda === true,
+          });
           return;
         }
       }
