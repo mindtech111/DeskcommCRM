@@ -30,6 +30,7 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useAssignableAgents } from "@/hooks/kanban/useAssignableAgents";
 import { useFusoDaOrg, usePermission } from "@/hooks/auth/AuthProvider";
 import { DataDaVendaDialog } from "./CampoDataDaVenda";
+import { EncerrarCicloDialog } from "./EncerrarCicloDialog";
 import { LoseLeadDialog } from "./LoseLeadDialog";
 import { MoveToOtherPipelineDialog } from "./MoveToOtherPipelineDialog";
 import { EditLeadDialog } from "./EditLeadDialog";
@@ -48,6 +49,7 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
   const [geracaoDoGanho, setGeracaoDoGanho] = useState(0);
   const fuso = useFusoDaOrg();
   const [moveOpen, setMoveOpen] = useState(false);
+  const [cicloAberto, setCicloAberto] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const winMutation = useWinLead(pipelineId);
@@ -189,6 +191,15 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
           >
             {t("Marcar como perdido")}
           </DropdownMenuItem>
+          {canAssign && (
+            <DropdownMenuItem
+              onSelect={() => {
+                setCicloAberto(true);
+              }}
+            >
+              {t("Encerrar ciclo e mover para Follow-up de eventos")}
+            </DropdownMenuItem>
+          )}
           {/*
             `canAssign` já É `usePermission("pipeline.move_card")` — a MESMA
             permissão que `POST /api/v1/leads/[id]/clone` exige no servidor
@@ -287,6 +298,12 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
         </AlertDialogContent>
       </AlertDialog>
 
+      <EncerrarCicloDialog
+        open={cicloAberto}
+        onOpenChange={setCicloAberto}
+        lead={lead}
+        pipelineId={pipelineId}
+      />
       <LoseLeadDialog
         open={loseOpen}
         onOpenChange={setLoseOpen}

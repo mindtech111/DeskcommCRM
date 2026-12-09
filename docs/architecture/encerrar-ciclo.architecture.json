@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Encerrar ciclo",
+    "subtitle": "Cancela a cadência e move o negócio para o follow-up de eventos",
+    "output": "encerrar-ciclo.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "pessoa", "label": "Quem opera" },
+    { "id": "servidor", "label": "Servidor" },
+    { "id": "banco", "label": "Persistência" }
+  ],
+  "mainPath": ["card", "rota", "tarefas", "etapa", "timeline", "cadencia"],
+  "nodes": [
+    {
+      "id": "card",
+      "lane": "pessoa",
+      "col": 1,
+      "type": "frontend",
+      "label": "Menu do card e dossiê: Encerrar ciclo"
+    },
+    {
+      "id": "config",
+      "lane": "pessoa",
+      "col": 1,
+      "type": "frontend",
+      "label": "Tarefas › Planos: nome da etapa"
+    },
+    {
+      "id": "rota",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "POST /api/v1/leads/[id]/encerrar-ciclo"
+    },
+    {
+      "id": "tarefas",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "crm_tasks da cadência → cancelled"
+    },
+    {
+      "id": "etapa",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "crm_leads.stage_id no mesmo funil"
+    },
+    {
+      "id": "timeline",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "crm_lead_activities cycle_closed"
+    },
+    {
+      "id": "cadencia",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "aplicarPlanoDeTarefas recusa o plano encerrado"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "card",
+      "to": "rota",
+      "label": "confirma antes; não confirmar continua o ciclo"
+    },
+    {
+      "id": "e2",
+      "from": "config",
+      "to": "rota",
+      "label": "settings.encerrar_ciclo.etapa ou o nome padrão"
+    },
+    {
+      "id": "e3",
+      "from": "rota",
+      "to": "tarefas",
+      "label": "só as tarefas do plano ainda abertas"
+    },
+    { "id": "e4", "from": "rota", "to": "etapa", "label": "etapa do mesmo funil; senão erro" },
+    { "id": "e5", "from": "rota", "to": "timeline", "label": "plano_ids e a contagem" },
+    {
+      "id": "e6",
+      "from": "timeline",
+      "to": "cadencia",
+      "label": "o próximo disparo não recria a cadência"
+    }
+  ]
+}

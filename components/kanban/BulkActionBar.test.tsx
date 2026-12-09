@@ -64,6 +64,47 @@ describe("BulkActionBar — D10, aviso agregado ao excluir em lote", () => {
     await waitFor(() => expect(screen.getByText(/continuam disponíveis em Propostas/i)).toBeInTheDocument());
   });
 
+  it("encerrar o ciclo pede a mesma confirmação e manda o lote, em qualquer etapa", async () => {
+    const user = userEvent.setup();
+    render(
+      <BulkActionBar
+        selectedIds={["lead-1", "lead-2"]}
+        stages={STAGES}
+        pipelineId="p-1"
+        tagsExistentes={[]}
+        onClear={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Encerrar ciclo" }));
+    expect(await screen.findByRole("heading", { name: "Encerrar ciclo?" })).toBeTruthy();
+    expect(screen.getByText(/Follow-up de eventos/)).toBeTruthy();
+    expect(bulkMutate).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Encerrar ciclo" }));
+    expect(bulkMutate).toHaveBeenCalledWith(
+      { action: "encerrar_ciclo", lead_ids: ["lead-1", "lead-2"], params: {} },
+      expect.any(Object),
+    );
+  });
+
+  it("continuar o ciclo no lote não grava", async () => {
+    const user = userEvent.setup();
+    render(
+      <BulkActionBar
+        selectedIds={["lead-1"]}
+        stages={STAGES}
+        pipelineId="p-1"
+        tagsExistentes={[]}
+        onClear={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Encerrar ciclo" }));
+    await user.click(await screen.findByRole("button", { name: "Continuar ciclo" }));
+    expect(bulkMutate).not.toHaveBeenCalled();
+  });
+
   it("nenhum negocio selecionado tem proposta enviada: sem aviso extra", async () => {
     get.mockResolvedValue({ data: [] });
     const user = userEvent.setup();

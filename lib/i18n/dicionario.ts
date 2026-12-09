@@ -16546,6 +16546,23 @@ export const DICIONARIO: Traducoes = {
   "Erro ao carregar as compras.": { es: "Error al cargar las compras." },
   "mesmo dia": { es: "el mismo día" },
   "Adicionar tipo de compra": { es: "Agregar tipo de compra" },
+  "Encerrar ciclo e mover para Follow-up de eventos": { es: "Cerrar el ciclo y mover a Follow-up de eventos" },
+  "Encerrar ciclo?": { es: "¿Cerrar el ciclo?" },
+  "As tarefas pendentes criadas pela cadência deste negócio serão marcadas como Cancelada. Tarefas feitas à mão continuam.": { es: "Las tareas pendientes creadas por la cadencia de este negocio quedarán como Cancelada. Las hechas a mano siguen." },
+  "O negócio vai para a etapa": { es: "El negocio pasa a la etapa" },
+  "Não confirmar mantém o ciclo.": { es: "No confirmar mantiene el ciclo." },
+  "Continuar ciclo": { es: "Continuar el ciclo" },
+  "Encerrar ciclo": { es: "Cerrar el ciclo" },
+  "Etapa ao encerrar o ciclo": { es: "Etapa al cerrar el ciclo" },
+  "Quando alguém encerra o ciclo de um negócio, ele vai para a etapa com este nome, no funil desse negócio. Em branco, vale Follow-up de eventos.": { es: "Cuando alguien cierra el ciclo de un negocio, este pasa a la etapa con este nombre, en el embudo de ese negocio. En blanco, vale Follow-up de eventos." },
+  "Salvar etapa": { es: "Guardar etapa" },
+  "Não há a etapa de destino neste funil. Crie a etapa com o nome configurado (o padrão é Follow-up de eventos) ou escolha outro nome em Tarefas › Planos.": { es: "No hay la etapa de destino en este embudo. Crea la etapa con el nombre configurado (el estándar es Follow-up de eventos) o elige otro nombre en Tareas › Planes." },
+  "Há mais de uma etapa com o nome de destino neste funil. Deixe só uma ativa.": { es: "Hay más de una etapa con el nombre de destino en este embudo. Deja solo una activa." },
+  "A etapa de destino é de ganho ou de perda. O encerramento do ciclo precisa de uma etapa em aberto.": { es: "La etapa de destino es de ganado o de perdido. Cerrar el ciclo necesita una etapa abierta." },
+  "Só um negócio em aberto pode encerrar o ciclo.": { es: "Solo un negocio abierto puede cerrar el ciclo." },
+  "Ciclo encerrado": { es: "Ciclo cerrado" },
+  "com o ciclo encerrado.": { es: "con el ciclo cerrado." },
+  "já fechados foram deixados.": { es: "ya cerrados se dejaron como estaban." },
 };
 
 

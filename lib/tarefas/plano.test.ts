@@ -247,6 +247,42 @@ describe("aplicarPlanoDeTarefas", () => {
     expect(tarefas.map((t) => t.priority)).toEqual(["high", "medium", "low"]);
   });
 
+  it("ciclo encerrado impede a cadência de nascer de novo, mesmo sem a marca de aplicado", async () => {
+    const db = dbCom({
+      aplicacoes: [
+        {
+          organization_id: ORG,
+          lead_id: LEAD,
+          type: "cycle_closed",
+          payload: { plano_ids: [PLANO] },
+        },
+      ],
+    });
+
+    const resultado = await aplicar(db);
+
+    expect(resultado).toEqual({ ok: true, ja_aplicado: true, tarefa_ids: [] });
+    expect(db.tarefasInseridas()).toHaveLength(0);
+  });
+
+  it("ciclo encerrado de outro plano não trava este", async () => {
+    const db = dbCom({
+      aplicacoes: [
+        {
+          organization_id: ORG,
+          lead_id: LEAD,
+          type: "cycle_closed",
+          payload: { plano_ids: ["outro-plano"] },
+        },
+      ],
+    });
+
+    const resultado = await aplicar(db);
+
+    expect(resultado.ok && resultado.ja_aplicado).toBe(false);
+    expect(db.tarefasInseridas()).toHaveLength(3);
+  });
+
   it("⭐ reaplicar o mesmo plano ao mesmo negócio não duplica", async () => {
     const db = dbCom({
       aplicacoes: [
@@ -347,7 +383,10 @@ describe("aplicarPlanoDeTarefas", () => {
     const resultado = await aplicarPlanoDeTarefas(db as unknown as SupabaseClient, pedido);
 
     expect(resultado).toEqual({ ok: false, codigo: "titulo_vazio" });
-    expect(db.tarefasInseridas(), "o passo 1 passaria — mas o plano inteiro foi recusado").toHaveLength(0);
+    expect(
+      db.tarefasInseridas(),
+      "o passo 1 passaria — mas o plano inteiro foi recusado",
+    ).toHaveLength(0);
     expect(db.escritas).toHaveLength(0);
   });
   it("negócio de OUTRA organização é `sem_alvo` e não escreve nada, mesmo com o plano igual lá", async () => {
@@ -355,7 +394,13 @@ describe("aplicarPlanoDeTarefas", () => {
     const db = new DbFalso({
       organizations: [{ id: OUTRA_ORG, settings: { task_plans: [PLANO_3_PASSOS] } }],
       crm_leads: [
-        { id: LEAD, organization_id: ORG, title: "Renovação", contact_id: null, owner_user_id: DONO },
+        {
+          id: LEAD,
+          organization_id: ORG,
+          title: "Renovação",
+          contact_id: null,
+          owner_user_id: DONO,
+        },
       ],
       contacts: [],
       crm_tasks: [],

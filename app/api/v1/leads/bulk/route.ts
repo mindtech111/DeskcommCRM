@@ -34,6 +34,7 @@ import {
   settingsDoFunil,
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
+import { encerrarCiclo } from "@/lib/leads/encerrar-ciclo";
 import { createClient } from "@/lib/supabase/server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -139,7 +140,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: scoped } = await supabase
     .from("crm_leads")
     .select(
-      "id, organization_id, tags, stage_id, pipeline_id, contact_id, lost_reason, custom_fields, won_reason, status",
+      "id, organization_id, tags, stage_id, pipeline_id, contact_id, lost_reason, custom_fields, won_reason, status, updated_at",
     )
     .eq("organization_id", organizationId)
     .in("id", input.lead_ids);
@@ -157,6 +158,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const visibleIds = visible.map((r) => r.id);
 
   let updatedCount = 0;
+  let ignorados = 0;
+  let recusados = 0;
   const nowIso = new Date().toISOString();
 
   switch (input.action) {
@@ -538,6 +541,39 @@ export async function POST(req: NextRequest): Promise<Response> {
       }
       break;
     }
+    case "encerrar_ciclo": {
+      // Qualquer etapa. Negócio já ganho ou perdido fica como está: mover um
+      // fechado para uma etapa aberta reabriria a venda. A etapa de destino é
+      // a mesma de um card só — se ela não existe, o lote inteiro para antes
+      // de escrever, na primeira recusa de etapa.
+      const admin = createAdminClient();
+      for (const linha of visible) {
+        if (linha.status !== "open") {
+          ignorados += 1;
+          continue;
+        }
+        const resultado = await encerrarCiclo(admin, {
+          organizationId,
+          leadId: linha.id,
+          expectedUpdatedAt: linha.updated_at,
+          actorUserId: user.id,
+          idioma: user.idioma,
+          requestId,
+        });
+        if (!resultado.ok) {
+          if (resultado.details?.etapa) {
+            return fail(resultado.codigo, t(resultado.mensagem), resultado.status, {
+              requestId,
+              details: { ...resultado.details, updated_count: updatedCount },
+            });
+          }
+          recusados += 1;
+          continue;
+        }
+        updatedCount += 1;
+      }
+      break;
+    }
     case "delete": {
       // crm_leads has no `is_archived` column → real DELETE.
       const { data, error } = await supabase
@@ -557,8 +593,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       ? "lead.bulk_moved"
       : input.action === "assign"
         ? "lead.bulk_assigned"
-        : input.action === "tag"
-          ? "lead.bulk_tagged"
+      : input.action === "tag"
+        ? "lead.bulk_tagged"
+        : input.action === "encerrar_ciclo"
+          ? "lead.bulk_cycle_closed"
           : "lead.bulk_deleted";
 
   await supabase
@@ -592,10 +630,15 @@ export async function POST(req: NextRequest): Promise<Response> {
       lead_ids: visibleIds,
       count: updatedCount,
       updated_count: updatedCount,
+      ignorados,
+      recusados,
       ...(input.action === "assign" ? { owner_user_id: input.params.owner_user_id } : {}),
       params: "params" in input ? input.params : {},
     },
   });
 
-  return ok({ updated_count: updatedCount, lead_ids: visibleIds }, { requestId });
+  return ok(
+    { updated_count: updatedCount, lead_ids: visibleIds, ignorados, recusados },
+    { requestId },
+  );
 }

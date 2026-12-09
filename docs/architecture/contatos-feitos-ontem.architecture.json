@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Contatos feitos ontem",
+    "subtitle": "Bloco do resumo comercial das 8h, só agregados",
+    "output": "contatos-feitos-ontem.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "relogio", "label": "Relógio" },
+    { "id": "banco", "label": "Persistência" },
+    { "id": "pessoa", "label": "Quem recebe" }
+  ],
+  "mainPath": ["cron", "funcao", "email"],
+  "nodes": [
+    {
+      "id": "cron",
+      "lane": "relogio",
+      "col": 1,
+      "type": "service",
+      "label": "scheduler 11:00 UTC → /api/v1/cron/resumo-diario-comercial"
+    },
+    {
+      "id": "funcao",
+      "lane": "banco",
+      "col": 2,
+      "type": "database",
+      "label": "fn_contatos_feitos: user × sent_by_user_id e external_device × sessão"
+    },
+    {
+      "id": "email",
+      "lane": "pessoa",
+      "col": 3,
+      "type": "external",
+      "label": "Resumo comercial: Contatos feitos ontem"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "from": "cron", "to": "funcao", "label": "ontem em America/Sao_Paulo" },
+    {
+      "id": "e2",
+      "from": "funcao",
+      "to": "email",
+      "label": "mensagens e contatos distintos, sem nome de contato"
+    }
+  ]
+}

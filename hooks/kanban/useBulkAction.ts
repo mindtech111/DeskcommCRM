@@ -28,13 +28,16 @@ export function useBulkAction(pipelineId: string) {
       // receber só "deu erro" e ter de contar os cards na mão.
       const lotes = lotesDeIds(input.lead_ids);
       let aplicados = 0;
+      let ignorados = 0;
+      let recusados = 0;
       for (const lead_ids of lotes) {
         try {
-          const resposta = await apiClient.post<{ data: { updated_count: number } }>(
-            "/api/v1/leads/bulk",
-            { ...input, lead_ids } as BulkLeadActionInput,
-          );
+          const resposta = await apiClient.post<{
+            data: { updated_count: number; ignorados?: number; recusados?: number };
+          }>("/api/v1/leads/bulk", { ...input, lead_ids } as BulkLeadActionInput);
           aplicados += resposta.data.updated_count;
+          ignorados += resposta.data.ignorados ?? 0;
+          recusados += resposta.data.recusados ?? 0;
         } catch (erro) {
           if (lotes.length > 1) {
             toast.warning(
@@ -44,7 +47,7 @@ export function useBulkAction(pipelineId: string) {
           throw erro;
         }
       }
-      return { data: { updated_count: aplicados } };
+      return { data: { updated_count: aplicados, ignorados, recusados } };
     },
     onError: showApiError,
     onSettled: (_data, _err, input) => {
