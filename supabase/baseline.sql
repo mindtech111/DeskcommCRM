@@ -56873,6 +56873,1745 @@ grant execute on function public.fn_contatos_feitos(uuid, timestamptz, timestamp
 
 notify pgrst, 'reload schema';
 
+
+
+
+-- ---- painel honesto, números internos e funil por passagem (migration 0701) ----
+-- manifest: Painel honesto — valor do ganho fica na aplicação; números internos (lista e marca no contato, sem telefone semeado) saem do painel, do funil, do e-mail diário e da cadência; o funil conta a passagem real de cada etapa, não a maior posição já alcançada.
+-- 0701: o funil deixa de usar GREATEST/pos_max. Comparecimento e agendamento
+-- contam quem passou por aquela etapa (histórico stage_changed ou a etapa
+-- atual), dentro da safra do período. contacts.is_internal e
+-- organizations.settings.numeros_internos identificam a própria clínica.
+
+alter table public.contacts
+  add column if not exists is_internal boolean not null default false;
+
+comment on column public.contacts.is_internal is
+  'Número da própria clínica. O admin marca na ficha ou cadastra o telefone em Configurações. A migration não grava telefone nenhum.';
+
+create or replace function public.fn_contato_e_interno(p_org uuid, p_contact uuid)
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $fn$
+  select coalesce((
+    select c.is_internal
+        or exists (
+          select 1
+            from public.organizations o,
+                 jsonb_array_elements_text(coalesce(o.settings->'numeros_internos', '[]'::jsonb)) n(num)
+           where o.id = c.organization_id
+             and public.fn_telefone_variantes(c.phone_number)
+                 && public.fn_telefone_variantes(n.num)
+        )
+      from public.contacts c
+     where c.id = p_contact
+       and c.organization_id = p_org
+       and p_contact is not null
+  ), false);
+$fn$;
+
+comment on function public.fn_contato_e_interno(uuid, uuid) is
+  'Verdadeiro se o contato está marcado como interno ou se o telefone casa com organizations.settings.numeros_internos. Contato nulo é falso.';
+
+revoke all on function public.fn_contato_e_interno(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_contato_e_interno(uuid, uuid) to service_role;
+
+create or replace function public.fn_painel_comercial_v2(
+  p_org uuid,
+  p_inicio timestamptz,
+  p_fim timestamptz,
+  p_pipeline uuid default null
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_pipeline uuid;
+  v_pipeline_nome text;
+  v_pos_agend numeric;
+  v_pos_comp numeric;
+  v_out jsonb;
+begin
+  -- Mesma guarda da fn_painel_rastreio (0692): definer para não pagar a RLS
+  -- linha a linha num agregado (medido: 52 s sob RLS num banco Micro), mas só
+  -- para manager+ da própria organização (ou admin de plataforma) com MFA provado.
+  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
+  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
+  if p_org is null
+     or not (
+       coalesce(auth.role(), '') = 'service_role'
+       or (public.fn_session_mfa_proven() and (
+         public.fn_is_platform_admin()
+         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       ))
+     )
+  then
+    return jsonb_build_object('erro', 'sem_permissao');
+  end if;
+
+  if p_org is null or p_inicio is null or p_fim is null or p_inicio >= p_fim
+     or (p_fim - p_inicio) > interval '370 days' then
+    return jsonb_build_object('erro', 'janela_invalida');
+  end if;
+
+  select p.id, p.name into v_pipeline, v_pipeline_nome
+    from public.crm_pipelines p
+   where p.organization_id = p_org
+     and coalesce(p.is_archived, false) = false
+     and (p.id = p_pipeline or (p_pipeline is null and p.is_default))
+   order by p.is_default desc
+   limit 1;
+  if v_pipeline is null then
+    return jsonb_build_object('erro', 'funil_inexistente');
+  end if;
+
+  select min(s.position) filter (where lower(s.name) like '%agend%'),
+         coalesce(min(s.position) filter (where lower(s.name) like '%compareceu%'),
+                  min(s.position) filter (where lower(s.name) like '%realizad%' and lower(s.name) not like '%agend%'))
+    into v_pos_agend, v_pos_comp
+    from public.crm_stages s
+   where s.pipeline_id = v_pipeline and coalesce(s.is_archived, false) = false
+     and not s.is_lost;
+
+  with etapas as (
+    select s.id, s.name, s.position, s.is_won, s.is_lost, s.win_probability, s.color,
+           (s.is_lost
+            or lower(s.name) ~ '^(follow-up|follow up|sem resposta|reativa|desqualific)') as lateral_
+      from public.crm_stages s
+     where s.pipeline_id = v_pipeline and coalesce(s.is_archived, false) = false
+  ),
+  escada as (
+    select e.*, row_number() over (order by e.position) as degrau
+      from etapas e where not e.lateral_
+  ),
+  leads as (
+    select l.id, l.title, l.status, l.value_cents, l.currency, l.created_at, l.closed_at,
+           l.last_activity_at, l.owner_user_id, l.stage_id, l.lost_reason, l.contact_id,
+           l.source, l.source_metadata, l.tags, l.expected_close_date
+      from public.crm_leads l
+     where l.organization_id = p_org and l.pipeline_id = v_pipeline
+       and not public.fn_contato_e_interno(p_org, l.contact_id)
+  ),
+  passagens as (
+    -- Passagem real: a etapa em que o negócio está agora, mais cada etapa
+    -- que o histórico registra (para onde foi e de onde saiu). Não se infere
+    -- etapa anterior a partir de uma posterior, nem ganho = topo do funil.
+    select l.id as lead_id, es.id as stage_id
+      from leads l
+      join escada es on es.id = l.stage_id
+     where l.created_at >= p_inicio and l.created_at < p_fim
+    union
+    select l.id, es.id
+      from leads l
+      join public.crm_lead_activities a
+        on a.lead_id = l.id
+       and a.organization_id = p_org
+       and a.type = 'stage_changed'
+      join escada es on es.id = case
+        when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (a.payload->>'to_stage_id')::uuid end
+     where l.created_at >= p_inicio and l.created_at < p_fim
+    union
+    select l.id, es.id
+      from leads l
+      join public.crm_lead_activities a
+        on a.lead_id = l.id
+       and a.organization_id = p_org
+       and a.type = 'stage_changed'
+      join escada es on es.id = case
+        when coalesce(a.payload->>'from_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (a.payload->>'from_stage_id')::uuid end
+     where l.created_at >= p_inicio and l.created_at < p_fim
+  ),
+  safra as (
+    select l.*,
+           exists (
+             select 1 from passagens p
+             join escada e on e.id = p.stage_id and e.position = v_pos_agend
+            where p.lead_id = l.id
+           ) as passou_agend,
+           exists (
+             select 1 from passagens p
+             join escada e on e.id = p.stage_id and e.position = v_pos_comp
+            where p.lead_id = l.id
+           ) as passou_comp,
+           public.fn_painel_rotulo_canal(l.source, l.source_metadata, l.tags, v_pipeline_nome) as canal,
+           public.fn_painel_rotulo_anuncio(l.source_metadata) as anuncio
+      from leads l
+     where l.created_at >= p_inicio and l.created_at < p_fim
+  ),
+  ganhos_periodo as (
+    select * from leads where status = 'won' and closed_at >= p_inicio and closed_at < p_fim
+  ),
+  abertos as (
+    select l.*, e.win_probability, e.name as etapa_nome
+      from leads l left join etapas e on e.id = l.stage_id
+     where l.status = 'open'
+  )
+  select jsonb_build_object(
+    'pipeline', jsonb_build_object('id', v_pipeline, 'nome', v_pipeline_nome),
+    'pipelines', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nome', p.name, 'padrao', p.is_default) order by p.is_default desc, p.position, p.name), '[]'::jsonb)
+                    from public.crm_pipelines p where p.organization_id = p_org and coalesce(p.is_archived, false) = false),
+    'kpis', jsonb_build_object(
+      'leads', (select count(*) from safra),
+      'agendamentos', case when v_pos_agend is null then null else (select count(*) from safra where passou_agend) end,
+      'comparecimentos', case when v_pos_comp is null then null else (select count(*) from safra where passou_comp) end,
+      'vendas', (select count(*) from ganhos_periodo),
+      'faturamento_cents', (select coalesce(sum(value_cents), 0) from ganhos_periodo),
+      'vendas_com_valor', (select count(*) from ganhos_periodo where coalesce(value_cents, 0) > 0),
+      'vendas_da_safra', (select count(*) from safra where status = 'won'),
+      'pipeline_aberto_cents', (select coalesce(sum(value_cents), 0) from abertos),
+      'abertos', (select count(*) from abertos),
+      'abertos_com_valor', (select count(*) from abertos where coalesce(value_cents, 0) > 0),
+      'previsao_cents', (select coalesce(sum(round(value_cents * win_probability / 100.0)), 0) from abertos where win_probability is not null and coalesce(value_cents, 0) > 0),
+      'abertos_sem_responsavel', (select count(*) from abertos where owner_user_id is null),
+      'perdidos', (select count(*) from leads where status = 'lost' and closed_at >= p_inicio and closed_at < p_fim)
+    ),
+    'funil', (select coalesce(jsonb_agg(jsonb_build_object(
+                'etapa_id', es.id, 'nome', es.name, 'degrau', es.degrau, 'ganho', es.is_won,
+                'probabilidade', es.win_probability,
+                'chegaram', (select count(distinct p.lead_id) from passagens p where p.stage_id = es.id),
+                'agora', (select count(*) from leads l where l.stage_id = es.id and l.status <> 'lost')
+              ) order by es.position), '[]'::jsonb) from escada es),
+    'laterais', (select coalesce(jsonb_agg(jsonb_build_object(
+                   'etapa_id', e.id, 'nome', e.name, 'perda', e.is_lost,
+                   'agora', (select count(*) from leads l where l.stage_id = e.id)
+                 ) order by e.position), '[]'::jsonb) from etapas e where e.lateral_),
+    'canais', (select coalesce(jsonb_agg(c order by (c->>'leads')::int desc), '[]'::jsonb) from (
+                 select jsonb_build_object(
+                   'canal', canal,
+                   'leads', count(*),
+                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
+                   'vendas', count(*) filter (where status = 'won'),
+                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
+                 ) as c
+                 from safra group by canal) x),
+    'anuncios', (select coalesce(jsonb_agg(c order by (c->>'leads')::int desc), '[]'::jsonb) from (
+                 select jsonb_build_object(
+                   'anuncio', anuncio, 'canal', min(canal),
+                   'leads', count(*),
+                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
+                   'vendas', count(*) filter (where status = 'won'),
+                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
+                 ) as c
+                 from safra where anuncio is not null group by anuncio order by count(*) desc limit 20) x),
+    -- Por ID de anúncio da Meta (source_metadata.ad_id, gravado no clique para o
+    -- WhatsApp): a rota do dashboard junta isto ao gasto por anúncio lido da
+    -- Meta e agrupa por campanha para o ROI.
+    'por_anuncio_id', (select coalesce(jsonb_agg(c), '[]'::jsonb) from (
+                 select jsonb_build_object(
+                   'ad_id', source_metadata->>'ad_id',
+                   'anuncio', min(anuncio),
+                   'leads', count(*),
+                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
+                   'vendas', count(*) filter (where status = 'won'),
+                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
+                 ) as c
+                 from safra where coalesce(source_metadata->>'ad_id', '') ~ '^[0-9]{5,30}$'
+                 group by source_metadata->>'ad_id') x),
+    'sem_anuncio', (select count(*) from safra where anuncio is null),
+    'diario', (with dias as (
+                   select g.dia::date as dia
+                     from generate_series((p_inicio at time zone 'America/Sao_Paulo')::date,
+                                          ((p_fim - interval '1 second') at time zone 'America/Sao_Paulo')::date,
+                                          interval '1 day') g(dia)),
+                 dl as (select (created_at at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
+                          from leads where created_at >= p_inicio and created_at < p_fim group by 1),
+                 dv as (select (closed_at at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
+                          from leads where status = 'won' and closed_at >= p_inicio and closed_at < p_fim group by 1),
+                 da as (select (a.created_at at time zone 'America/Sao_Paulo')::date as dia, count(distinct a.lead_id) as n
+                          from public.crm_lead_activities a
+                          join etapas e on e.id = case when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (a.payload->>'to_stage_id')::uuid end
+                         where a.organization_id = p_org and a.type = 'stage_changed'
+                           and a.created_at >= p_inicio and a.created_at < p_fim
+                           and v_pos_agend is not null and e.position = v_pos_agend
+                           and a.lead_id in (select id from leads)
+                         group by 1)
+               select coalesce(jsonb_agg(jsonb_build_object('dia', d.dia, 'leads', coalesce(dl.n, 0),
+                        'agendamentos', coalesce(da.n, 0), 'vendas', coalesce(dv.n, 0)) order by d.dia), '[]'::jsonb)
+                 from dias d left join dl on dl.dia = d.dia left join dv on dv.dia = d.dia left join da on da.dia = d.dia),
+    'prioridades', (select coalesce(jsonb_agg(x order by (x->>'ordem')::numeric desc nulls last, x->>'ultimo_contato' asc nulls first), '[]'::jsonb) from (
+                 select jsonb_build_object(
+                   'lead_id', a.id,
+                   'titulo', a.title,
+                   'contato', coalesce(nullif(c.display_name, ''), nullif(c.name, ''), a.title),
+                   'contato_id', c.id,
+                   'tem_foto', (c.avatar_storage_path is not null and not coalesce(c.is_anonymized, false)),
+                   'etapa', a.etapa_nome,
+                   'probabilidade', a.win_probability,
+                   'valor_cents', a.value_cents,
+                   'ad_id', a.source_metadata->>'ad_id',
+                   'ad_titulo', a.source_metadata->>'ad_title',
+                   'responsavel_id', a.owner_user_id,
+                   'ultimo_contato', a.last_activity_at,
+                   'ultima_entrada', (select max(cv.last_inbound_at) from public.conversations cv
+                                        where cv.organization_id = p_org and cv.contact_id = a.contact_id),
+                   'ultima_saida', (select max(cv.last_outbound_at) from public.conversations cv
+                                      where cv.organization_id = p_org and cv.contact_id = a.contact_id),
+                   'dias_sem_contato', case when a.last_activity_at is null then null else floor(extract(epoch from (now() - a.last_activity_at)) / 86400) end,
+                   'proxima_tarefa', (select jsonb_build_object('titulo', t.title, 'quando', t.due_date) from public.crm_tasks t
+                                        where t.lead_id = a.id and coalesce(t.status, '') not in ('done', 'completed', 'cancelled', 'concluida')
+                                        order by t.due_date asc nulls last limit 1),
+                   'ordem', coalesce(a.value_cents, 0) * coalesce(a.win_probability, 0) / 100.0
+                          + coalesce(a.win_probability, 0)
+                 ) as x
+                 from abertos a left join public.contacts c on c.id = a.contact_id
+                 order by coalesce(a.value_cents, 0) * coalesce(a.win_probability, 0) desc, coalesce(a.win_probability, 0) desc, a.last_activity_at desc nulls last
+                 limit 12) y),
+    'perdas', (select coalesce(jsonb_agg(jsonb_build_object('motivo', motivo, 'total', n) order by n desc), '[]'::jsonb) from (
+                 select coalesce(nullif(btrim(lost_reason), ''), 'Sem motivo informado') as motivo, count(*) as n
+                   from leads where status = 'lost' and closed_at >= p_inicio and closed_at < p_fim
+                  group by 1) p)
+  ) into v_out;
+
+  return v_out;
+end;
+$fn$;
+
+
+revoke all on function public.fn_painel_comercial_v2(uuid, timestamptz, timestamptz, uuid) from public, anon;
+grant execute on function public.fn_painel_comercial_v2(uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
+
+create or replace function public.fn_conversas_aguardando(p_org uuid)
+returns table (
+  conversation_id uuid,
+  contact_id uuid,
+  nome text,
+  nome_exibicao text,
+  last_inbound_at timestamptz,
+  despedida boolean,
+  ultima_tipo text,
+  ultima_previa text
+)
+language sql
+stable
+set search_path = ''
+as $fn$
+  select cv.id, cv.contact_id, c.name, c.display_name, cv.last_inbound_at,
+         coalesce(public.fn_mensagem_e_despedida(m.type, m.body), false),
+         m.type,
+         left(regexp_replace(coalesce(m.body, ''), '\s+', ' ', 'g'), 90)
+    from public.conversations cv
+    left join public.contacts c on c.id = cv.contact_id
+    left join lateral (
+      select mm.type, mm.body from public.messages mm
+       where mm.conversation_id = cv.id and mm.direction = 'inbound'
+       order by mm.created_at desc limit 1) m on true
+   where cv.organization_id = p_org
+     and cv.status in ('open', 'claimed')
+     and not coalesce(cv.is_group, false)
+     and cv.last_inbound_at > coalesce(cv.last_outbound_at, '-infinity'::timestamptz)
+     and not public.fn_contato_e_interno(p_org, cv.contact_id)
+$fn$;
+
+
+revoke all on function public.fn_conversas_aguardando(uuid) from public, anon, authenticated;
+grant execute on function public.fn_conversas_aguardando(uuid) to service_role;
+
+create or replace function public.fn_dashboard_comercial(
+  p_org uuid,
+  p_inicio timestamptz,
+  p_fim timestamptz,
+  p_pipeline uuid default null
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_atual jsonb;
+  v_anterior jsonb;
+  v_pipeline uuid;
+  v_dur interval;
+  v_mes_ini timestamptz;
+  v_extra jsonb;
+begin
+  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
+  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
+  if p_org is null
+     or not (
+       coalesce(auth.role(), '') = 'service_role'
+       or (public.fn_session_mfa_proven() and (
+         public.fn_is_platform_admin()
+         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+       ))
+     )
+  then
+    return jsonb_build_object('erro', 'sem_permissao');
+  end if;
+
+  v_atual := public.fn_painel_comercial_v2(p_org, p_inicio, p_fim, p_pipeline);
+  if v_atual ? 'erro' then
+    return v_atual;
+  end if;
+  v_pipeline := (v_atual->'pipeline'->>'id')::uuid;
+  v_dur := p_fim - p_inicio;
+  v_anterior := public.fn_painel_comercial_v2(p_org, p_inicio - v_dur, p_inicio, v_pipeline);
+  v_mes_ini := (date_trunc('month', now() at time zone 'America/Sao_Paulo')) at time zone 'America/Sao_Paulo';
+
+  select jsonb_build_object(
+    'ciclo_medio_dias', (
+      select round(avg(extract(epoch from (l.closed_at - l.created_at)) / 86400.0)::numeric, 1)
+        from public.crm_leads l
+       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
+         and l.status = 'won' and l.closed_at >= p_inicio and l.closed_at < p_fim
+         and l.closed_at >= l.created_at),
+    'meta_mensal_cents', (select m.valor_cents_mes from public.painel_metas m where m.organization_id = p_org),
+    -- "Fazer agora": pendências de hoje, independentes do período escolhido.
+    'pendencias', jsonb_build_object(
+      'sem_responsavel', (select count(*) from public.crm_leads l
+         where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline and l.status = 'open' and l.owner_user_id is null),
+      'vendas_sem_valor', (select count(*) from public.crm_leads l
+         where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline and l.status = 'won'
+           and l.closed_at >= p_inicio and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0),
+      -- 0697: conversa cuja última mensagem do cliente é só despedida
+      -- (obrigada, ok, combinado, figurinha) não conta como esperando resposta.
+      'sem_resposta', (select count(*) from public.fn_conversas_aguardando(p_org) a where not a.despedida),
+      'sem_resposta_24h', (select count(*) from public.fn_conversas_aguardando(p_org) a
+         where not a.despedida and a.last_inbound_at < now() - interval '24 hours'),
+      'sem_resposta_despedida', (select count(*) from public.fn_conversas_aguardando(p_org) a where a.despedida),
+      'tarefas_vencidas', (select count(*) from public.crm_tasks t
+         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
+           and t.due_date < now()),
+      'tarefas_hoje', (select count(*) from public.crm_tasks t
+         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
+           and t.due_date >= now()
+           and t.due_date < (date_trunc('day', now() at time zone 'America/Sao_Paulo') + interval '1 day') at time zone 'America/Sao_Paulo')),
+    'vendas_mes', (
+      select jsonb_build_object('quantidade', count(*), 'valor_cents', coalesce(sum(l.value_cents), 0))
+        from public.crm_leads l
+       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
+         and l.status = 'won' and l.closed_at >= v_mes_ini and l.closed_at <= now()),
+    -- 0697: a lista do "Fazer agora", para fechar direto do dashboard. As
+    -- que precisam de resposta primeiro; dentro de cada grupo, a mais recente.
+    'aguardando', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'conversation_id', a.conversation_id,
+               'contact_id', a.contact_id,
+               'nome', a.nome, 'nome_exibicao', a.nome_exibicao,
+               'last_inbound_at', a.last_inbound_at,
+               'despedida', a.despedida,
+               'tipo', a.ultima_tipo,
+               'previa', a.ultima_previa) order by a.despedida, a.last_inbound_at desc), '[]'::jsonb)
+        from (select * from public.fn_conversas_aguardando(p_org) x order by x.despedida, x.last_inbound_at desc limit 60) a),
+    -- 0697: tempo da criação do lead até a PRIMEIRA chegada em cada etapa
+    -- (histórico lead.stage_changed do event_log, gravado desde 20/10/2026),
+    -- para os leads que entraram no período (mesma safra do funil). Lead que
+    -- pulou a etapa ou nasceu nela não entra na conta daquela etapa.
+    'tempos_etapas', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'stage_id', s.id, 'nome', s.name, 'leads', x.n,
+               'media_dias', x.media, 'mediana_dias', x.mediana) order by s.position), '[]'::jsonb)
+        from public.crm_stages s
+        cross join lateral (
+          select count(*) as n,
+                 round(avg(a.d)::numeric, 1) as media,
+                 round((percentile_cont(0.5) within group (order by a.d))::numeric, 1) as mediana
+            from (
+              select greatest(0, extract(epoch from (min(e.created_at) - l.created_at)) / 86400.0) as d
+                from public.crm_leads l
+                join public.event_log e
+                  on e.entity_id = l.id and e.organization_id = p_org
+                 and e.event_type = 'lead.stage_changed'
+                 and e.payload->>'to_stage_id' = s.id::text
+               where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
+                 and l.created_at >= p_inicio and l.created_at < p_fim
+               group by l.id, l.created_at) a
+        ) x
+       where s.pipeline_id = v_pipeline
+         and s.position > (select min(s0.position) from public.crm_stages s0 where s0.pipeline_id = v_pipeline)),
+    'interesses', (
+      select coalesce(jsonb_object_agg(l.id::text, i.interesse), '{}'::jsonb)
+        from public.crm_leads l
+        cross join lateral (
+          select coalesce(
+            nullif(btrim(l.custom_fields->>'interesse'), ''),
+            (select initcap(t) from unnest(coalesce(l.tags, '{}'::text[])) t
+              where lower(t) in ('silver', 'ouro', 'tricologia', 'spa', 'lipedema', 'consulta', 'soroterapia', 'emagrecimento')
+              limit 1)
+          ) as interesse
+        ) i
+       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+         and l.id in (select (e->>'lead_id')::uuid from jsonb_array_elements(v_atual->'prioridades') e)
+         and i.interesse is not null)
+  ) into v_extra;
+
+  return v_atual
+    || jsonb_build_object(
+         'anterior', jsonb_build_object(
+           'inicio', p_inicio - v_dur,
+           'fim', p_inicio,
+           'kpis', v_anterior->'kpis',
+           'funil_topo', v_anterior->'funil'->0->'chegaram',
+           'funil_fim', v_anterior->'funil'->-1->'chegaram',
+           -- 0697: base do custo por lead do período anterior.
+           'leads_de_anuncio', (select coalesce(sum((e->>'leads')::int), 0)
+                                  from jsonb_array_elements(coalesce(v_anterior->'por_anuncio_id', '[]'::jsonb)) e)),
+         'extra', v_extra);
+end;
+$fn$;
+
+
+revoke all on function public.fn_dashboard_comercial(uuid, timestamptz, timestamptz, uuid) from public, anon;
+grant execute on function public.fn_dashboard_comercial(uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
+
+create or replace function public.fn_resumo_ceo(
+  p_org uuid,
+  p_inicio timestamptz,
+  p_fim timestamptz
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_dash jsonb;
+  v_pipeline uuid;
+  v_nome text;
+  v_dur interval;
+  v_ant_ini timestamptz;
+  v_7_ini timestamptz;
+  v_desde timestamptz;
+  v_30_ini timestamptz;
+  v_30_ant timestamptz;
+  v_consulta uuid;
+  v_consulta_nome text;
+  v_pos numeric;
+  v_leads bigint;
+  v_leads_ant bigint;
+  v_leads_7d bigint;
+  v_rec_periodo numeric;
+  v_rec_ant numeric;
+  v_rec_7d numeric;
+  v_vendas_periodo bigint;
+  v_vendas_periodo_sem bigint;
+  v_vendas_30d bigint;
+  v_vendas_30d_sem bigint;
+  v_entrou bigint;
+  v_entrou_ant bigint;
+  v_entrou_7d bigint;
+  v_consulta_agora bigint;
+  v_c30_leads bigint;
+  v_c30_consultas bigint;
+  v_c30_vendas bigint;
+  v_c30_leads_ant bigint;
+  v_c30_consultas_ant bigint;
+  v_c30_vendas_ant bigint;
+  v_conv bigint;
+  v_conv_ant bigint;
+  v_conv_7d bigint;
+  v_recebidas bigint;
+  v_crm bigint;
+  v_celular bigint;
+  v_respondidas bigint;
+  v_sem_resposta bigint;
+  v_mediana numeric;
+  v_funil jsonb;
+  v_gargalo jsonb;
+  v_canais jsonb;
+  v_sessoes jsonb;
+begin
+  -- Só o cron, com a service key. Sessão de usuário não lê isto: o retorno
+  -- atravessa a organização inteira e a guarda da dashboard (manager+) não
+  -- basta para um e-mail de direção.
+  if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
+    return jsonb_build_object('erro', 'sem_permissao');
+  end if;
+  if p_inicio is null or p_fim is null or p_inicio >= p_fim
+     or (p_fim - p_inicio) > interval '14 days' then
+    return jsonb_build_object('erro', 'janela_invalida');
+  end if;
+
+  v_dash := public.fn_dashboard_comercial(p_org, p_inicio, p_fim, null);
+  if v_dash ? 'erro' then
+    return v_dash;
+  end if;
+
+  v_pipeline := (v_dash->'pipeline'->>'id')::uuid;
+  v_nome := v_dash->'pipeline'->>'nome';
+  v_dur := p_fim - p_inicio;
+  v_ant_ini := p_inicio - v_dur;
+  v_7_ini := p_inicio - interval '7 days';
+  v_desde := least(v_ant_ini, v_7_ini);
+  v_30_ini := p_fim - interval '30 days';
+  v_30_ant := p_fim - interval '60 days';
+
+  select count(*) filter (where l.created_at >= p_inicio and l.created_at < p_fim),
+         count(*) filter (where l.created_at >= v_ant_ini and l.created_at < p_inicio),
+         count(*) filter (where l.created_at >= v_7_ini and l.created_at < p_inicio)
+    into v_leads, v_leads_ant, v_leads_7d
+    from public.crm_leads l
+   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+     and l.pipeline_id = v_pipeline
+     and l.source <> 'importacao_planilha'
+     and l.created_at >= v_desde
+     and l.created_at < p_fim;
+
+  select coalesce(sum(l.value_cents) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim), 0),
+         coalesce(sum(l.value_cents) filter (where l.closed_at >= v_ant_ini and l.closed_at < p_inicio), 0),
+         coalesce(sum(l.value_cents) filter (where l.closed_at >= v_7_ini and l.closed_at < p_inicio), 0),
+         count(*) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim),
+         count(*) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0),
+         count(*) filter (where l.closed_at >= v_30_ini and l.closed_at < p_fim),
+         count(*) filter (where l.closed_at >= v_30_ini and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0)
+    into v_rec_periodo, v_rec_ant, v_rec_7d, v_vendas_periodo, v_vendas_periodo_sem, v_vendas_30d, v_vendas_30d_sem
+    from public.crm_leads l
+   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+     and l.pipeline_id = v_pipeline
+     and l.status = 'won'
+     and l.closed_at >= least(v_desde, v_30_ini)
+     and l.closed_at < p_fim;
+
+  select s.id, s.name, s.position
+    into v_consulta, v_consulta_nome, v_pos
+    from public.crm_stages s
+   where s.organization_id = p_org
+     and s.pipeline_id = v_pipeline
+     and coalesce(s.is_archived, false) = false
+     and lower(btrim(s.name)) = 'consulta agendada'
+   order by s.position
+   limit 1;
+
+  if v_consulta is null then
+    v_entrou := 0;
+    v_entrou_ant := 0;
+    v_entrou_7d := 0;
+    v_consulta_agora := 0;
+  else
+    select count(distinct a.lead_id) filter (where a.created_at >= p_inicio and a.created_at < p_fim),
+           count(distinct a.lead_id) filter (where a.created_at >= v_ant_ini and a.created_at < p_inicio),
+           count(distinct a.lead_id) filter (where a.created_at >= v_7_ini and a.created_at < p_inicio)
+      into v_entrou, v_entrou_ant, v_entrou_7d
+      from public.crm_lead_activities a
+     where a.organization_id = p_org
+       and a.type = 'stage_changed'
+       and a.payload->>'to_stage_id' = v_consulta::text
+       and not exists (
+         select 1 from public.crm_leads li
+          where li.id = a.lead_id
+            and li.organization_id = p_org
+            and public.fn_contato_e_interno(p_org, li.contact_id)
+       )
+       and a.created_at >= v_desde
+       and a.created_at < p_fim;
+
+    select count(*)
+      into v_consulta_agora
+      from public.crm_leads l
+     where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+       and l.pipeline_id = v_pipeline
+       and l.stage_id = v_consulta
+       and l.status = 'open';
+  end if;
+
+  select count(*) filter (where l.created_at >= v_30_ini),
+         count(*) filter (where l.created_at < v_30_ini)
+    into v_c30_leads, v_c30_leads_ant
+    from public.crm_leads l
+   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+     and l.pipeline_id = v_pipeline
+     and l.source <> 'importacao_planilha'
+     and l.created_at >= v_30_ant
+     and l.created_at < p_fim;
+
+  if v_consulta is null then
+    v_c30_consultas := 0;
+    v_c30_consultas_ant := 0;
+    v_c30_vendas := 0;
+    v_c30_vendas_ant := 0;
+  else
+    with coorte as (
+      select l.id, l.status, l.stage_id, l.created_at
+        from public.crm_leads l
+       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+         and l.pipeline_id = v_pipeline
+         and l.source <> 'importacao_planilha'
+         and l.created_at >= v_30_ant
+         and l.created_at < p_fim
+    ),
+    alcance as (
+      select c.created_at, c.status,
+             (
+               c.stage_id = v_consulta
+               or exists (
+                 select 1 from public.crm_lead_activities a
+                  where a.organization_id = p_org
+                    and a.lead_id = c.id
+                    and a.type = 'stage_changed'
+                    and (
+                      a.payload->>'to_stage_id' = v_consulta::text
+                      or a.payload->>'from_stage_id' = v_consulta::text
+                    )
+                    and not public.fn_contato_e_interno(p_org, (
+                      select li.contact_id from public.crm_leads li
+                       where li.id = c.id and li.organization_id = p_org
+                    ))
+               )
+             ) as chegou
+        from coorte c
+    )
+    select count(*) filter (where created_at >= v_30_ini and chegou),
+           count(*) filter (where created_at >= v_30_ini and status = 'won'),
+           count(*) filter (where created_at < v_30_ini and chegou),
+           count(*) filter (where created_at < v_30_ini and status = 'won')
+      into v_c30_consultas, v_c30_vendas, v_c30_consultas_ant, v_c30_vendas_ant
+      from alcance;
+  end if;
+
+  select count(distinct m.conversation_id) filter (
+           where m.direction = 'inbound' and m.created_at >= p_inicio and m.created_at < p_fim),
+         count(distinct m.conversation_id) filter (
+           where m.direction = 'inbound' and m.created_at >= v_ant_ini and m.created_at < p_inicio),
+         count(distinct m.conversation_id) filter (
+           where m.direction = 'inbound' and m.created_at >= v_7_ini and m.created_at < p_inicio),
+         count(*) filter (
+           where m.direction = 'inbound' and m.created_at >= p_inicio and m.created_at < p_fim),
+         count(*) filter (
+           where m.direction = 'outbound' and m.sent_via = 'external_device'
+             and m.created_at >= p_inicio and m.created_at < p_fim),
+         count(*) filter (
+           where m.direction = 'outbound' and m.sent_via <> 'external_device'
+             and m.created_at >= p_inicio and m.created_at < p_fim)
+    into v_conv, v_conv_ant, v_conv_7d, v_recebidas, v_celular, v_crm
+    from public.messages m
+    join public.conversations c
+      on c.id = m.conversation_id
+     and c.organization_id = m.organization_id
+   where m.organization_id = p_org
+     and coalesce(c.is_group, false) = false
+     and m.created_at >= v_desde
+     and m.created_at < p_fim;
+
+  with primeiro as (
+    select m.conversation_id, min(m.created_at) as t_in
+      from public.messages m
+      join public.conversations c
+        on c.id = m.conversation_id
+       and c.organization_id = m.organization_id
+     where m.organization_id = p_org
+       and m.direction = 'inbound'
+       and coalesce(c.is_group, false) = false
+       and m.created_at >= p_inicio
+       and m.created_at < p_fim
+     group by m.conversation_id
+  ),
+  resposta as (
+    select p.t_in,
+           (select min(o.created_at)
+              from public.messages o
+             where o.organization_id = p_org
+               and o.conversation_id = p.conversation_id
+               and o.direction = 'outbound'
+               and o.created_at > p.t_in) as t_out
+      from primeiro p
+  )
+  select count(*) filter (where t_out is not null),
+         count(*) filter (where t_out is null),
+         (select round((percentile_cont(0.5) within group (
+                  order by extract(epoch from (r.t_out - r.t_in)) / 60))::numeric, 1)
+            from resposta r
+           where r.t_out is not null)
+    into v_respondidas, v_sem_resposta, v_mediana
+    from resposta;
+
+  select coalesce(jsonb_agg(x.obj order by x.position), '[]'::jsonb)
+    into v_funil
+    from (
+      select s.position,
+             jsonb_build_object(
+               'nome', left(s.name, 80),
+               'ganho', s.is_won,
+               'agora', count(l.id) filter (
+                 where l.status = 'open' or (s.is_won and l.status = 'won')),
+               'parados_7d', count(l.id) filter (
+                 where l.status = 'open' and not s.is_won
+                   and coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days'),
+               'parados_30d', count(l.id) filter (
+                 where l.status = 'open' and not s.is_won
+                   and coalesce(l.stage_changed_at, l.created_at) < now() - interval '30 days')
+             ) as obj
+        from public.crm_stages s
+        left join public.crm_leads l
+          on l.stage_id = s.id
+         and l.organization_id = p_org
+         and l.pipeline_id = v_pipeline
+       where s.organization_id = p_org
+         and s.pipeline_id = v_pipeline
+         and coalesce(s.is_archived, false) = false
+         and not s.is_lost
+       group by s.id, s.name, s.position, s.is_won
+    ) x;
+
+  select jsonb_build_object(
+           'nome', left(s.name, 80),
+           'agora', count(l.id) filter (where l.status = 'open'),
+           'parados_7d', count(l.id) filter (
+             where l.status = 'open'
+               and coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days')
+         )
+    into v_gargalo
+    from public.crm_stages s
+    left join public.crm_leads l
+      on l.stage_id = s.id
+     and l.organization_id = p_org
+     and l.pipeline_id = v_pipeline
+     and l.status = 'open'
+   where s.organization_id = p_org
+     and s.pipeline_id = v_pipeline
+     and coalesce(s.is_archived, false) = false
+     and not s.is_won
+     and not s.is_lost
+   group by s.id, s.name
+   order by count(l.id) filter (
+              where coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days') desc,
+            count(l.id) desc,
+            s.name
+   limit 1;
+
+  select coalesce(jsonb_agg(jsonb_build_object('canal', q.canal, 'leads', q.leads) order by q.leads desc), '[]'::jsonb)
+    into v_canais
+    from (
+      select public.fn_painel_rotulo_canal(
+               l.source,
+               coalesce(l.source_metadata, '{}'::jsonb),
+               coalesce(l.tags, '{}'::text[]),
+               v_nome
+             ) as canal,
+             count(*) as leads
+        from public.crm_leads l
+       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
+         and l.pipeline_id = v_pipeline
+         and l.source <> 'importacao_planilha'
+         and l.created_at >= p_inicio
+         and l.created_at < p_fim
+       group by 1
+       order by 2 desc
+       limit 12
+    ) q;
+
+  select coalesce(jsonb_agg(jsonb_build_object('status', q.status, 'n', q.n) order by q.n desc), '[]'::jsonb)
+    into v_sessoes
+    from (
+      select s.status, count(*) as n
+        from public.channel_sessions s
+       where s.organization_id = p_org
+         and s.archived_at is null
+         and s.provider in ('waha', 'meta_cloud', 'zernio', 'wacalls', 'datafy')
+       group by s.status
+    ) q;
+
+  return jsonb_build_object(
+    'leads', jsonb_build_object(
+      'periodo', v_leads,
+      'anterior', v_leads_ant,
+      'soma_7d', v_leads_7d
+    ),
+    'receita', jsonb_build_object(
+      'periodo_cents', v_rec_periodo,
+      'anterior_cents', v_rec_ant,
+      'soma_7d_cents', v_rec_7d,
+      'vendas_periodo', v_vendas_periodo,
+      'vendas_periodo_sem_valor', v_vendas_periodo_sem,
+      'vendas_30d', v_vendas_30d,
+      'vendas_30d_sem_valor', v_vendas_30d_sem,
+      'mes_cents', coalesce(v_dash->'extra'->'vendas_mes'->'valor_cents', '0'::jsonb),
+      'vendas_mes', coalesce(v_dash->'extra'->'vendas_mes'->'quantidade', '0'::jsonb),
+      'meta_cents', v_dash->'extra'->'meta_mensal_cents'
+    ),
+    'consultas', jsonb_build_object(
+      'entraram', v_entrou,
+      'anterior', v_entrou_ant,
+      'soma_7d', v_entrou_7d,
+      'agora', v_consulta_agora,
+      'etapa', v_consulta_nome
+    ),
+    'conversao_30d', jsonb_build_object(
+      'leads', v_c30_leads,
+      'consultas', v_c30_consultas,
+      'vendas', v_c30_vendas,
+      'leads_anterior', v_c30_leads_ant,
+      'consultas_anterior', v_c30_consultas_ant,
+      'vendas_anterior', v_c30_vendas_ant
+    ),
+    'whatsapp', jsonb_build_object(
+      'conversas', v_conv,
+      'conversas_anterior', v_conv_ant,
+      'conversas_soma_7d', v_conv_7d,
+      'respondidas', v_respondidas,
+      'sem_resposta', v_sem_resposta,
+      'mediana_min', v_mediana,
+      'recebidas', v_recebidas,
+      'enviadas_crm', v_crm,
+      'enviadas_celular', v_celular,
+      'aguardando_agora', coalesce((v_dash->'extra'->'pendencias'->>'sem_resposta')::bigint, 0),
+      'aguardando_24h', coalesce((v_dash->'extra'->'pendencias'->>'sem_resposta_24h')::bigint, 0)
+    ),
+    'funil', v_funil,
+    'gargalo', v_gargalo,
+    'pipeline_aberto', jsonb_build_object(
+      'valor_cents', coalesce(v_dash->'kpis'->'pipeline_aberto_cents', '0'::jsonb),
+      'com_valor', coalesce(v_dash->'kpis'->'abertos_com_valor', '0'::jsonb)
+    ),
+    'canais', v_canais,
+    'alertas', jsonb_build_object(
+      'tarefas_vencidas', coalesce((v_dash->'extra'->'pendencias'->>'tarefas_vencidas')::bigint, 0),
+      'sem_responsavel', coalesce((v_dash->'extra'->'pendencias'->>'sem_responsavel')::bigint, 0),
+      'sessoes', v_sessoes
+    )
+  );
+end;
+$fn$;
+
+
+comment on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) is
+  'Resumo do CEO: agregados do período, sem nome nem telefone. Números internos ficam de fora. Consulta agendada conta a passagem real, não a etapa mais alta.';
+revoke all on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) to service_role;
+
+create or replace function public.fn_contatos_feitos(
+  p_org uuid,
+  p_inicio timestamptz,
+  p_fim timestamptz
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_out jsonb;
+begin
+  if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
+    return jsonb_build_object('erro', 'sem_permissao');
+  end if;
+  if p_inicio is null or p_fim is null or p_fim <= p_inicio then
+    return jsonb_build_object('erro', 'janela_invalida');
+  end if;
+
+  with base as (
+    select m.contact_id,
+           m.channel_session_id,
+           m.sent_via,
+           m.sent_by_user_id
+      from public.messages m
+      join public.conversations c
+        on c.id = m.conversation_id
+       and c.organization_id = m.organization_id
+     where m.organization_id = p_org
+       and m.direction = 'outbound'
+       and (
+         (m.sent_via = 'user' and m.sent_by_user_id is not null)
+         or m.sent_via = 'external_device'
+       )
+       and m.status in ('sent', 'delivered', 'read')
+       and m.type not in ('reaction', 'system')
+       and coalesce(c.is_group, false) = false
+       and coalesce(m.metadata ->> 'source', '') <> 'campaign'
+       and not public.fn_contato_e_interno(p_org, m.contact_id)
+       and m.sent_at >= p_inicio
+       and m.sent_at < p_fim
+  )
+  select jsonb_build_object(
+    'total', (
+      select jsonb_build_object(
+        'mensagens', count(*)::int,
+        'contatos', count(distinct b.contact_id)::int
+      )
+      from base b
+    ),
+    'por_usuario', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'usuario_id', q.usuario_id,
+               'nome', q.nome,
+               'mensagens', q.mensagens,
+               'contatos', q.contatos
+             ) order by q.mensagens desc, q.nome)
+        from (
+          select b.sent_by_user_id as usuario_id,
+                 left(coalesce(nullif(btrim(u.raw_user_meta_data ->> 'full_name'), ''), 'Sem nome'), 80) as nome,
+                 count(*)::int as mensagens,
+                 count(distinct b.contact_id)::int as contatos
+            from base b
+            left join auth.users u on u.id = b.sent_by_user_id
+           where b.sent_via = 'user'
+           group by b.sent_by_user_id, u.raw_user_meta_data
+        ) q
+    ), '[]'::jsonb),
+    'por_numero', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'sessao_id', q.sessao_id,
+               'nome', q.nome,
+               'numero', q.numero,
+               'mensagens', q.mensagens,
+               'contatos', q.contatos
+             ) order by q.mensagens desc, q.nome)
+        from (
+          select b.channel_session_id as sessao_id,
+                 left(coalesce(
+                   nullif(btrim(s.display_name), ''),
+                   nullif(btrim(s.phone_number), ''),
+                   'Número sem nome'
+                 ), 80) as nome,
+                 left(coalesce(s.phone_number, ''), 20) as numero,
+                 count(*)::int as mensagens,
+                 count(distinct b.contact_id)::int as contatos
+            from base b
+            left join public.channel_sessions s
+              on s.id = b.channel_session_id
+             and s.organization_id = p_org
+           group by b.channel_session_id, s.display_name, s.phone_number
+        ) q
+    ), '[]'::jsonb)
+  )
+  into v_out;
+
+  return v_out;
+end;
+$fn$;
+
+
+comment on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) is
+  'Contatos feitos na janela, sem nome de contato e sem número interno da clínica. Só service_role.';
+revoke all on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- painel e atrito sem varredura (migration 0702) ----
+-- manifest: O painel e o atrito deixam de varrer a tabela inteira — índices para o histórico de etapa, a lista de tarefas e a caixa de entrada, e a conta do funil passa a usar esses índices.
+-- 0702: statement_timeout (57014) no painel. fn_painel_comercial era invoker
+-- e relia activities/messages sob RLS. Agora é definidor com a guarda de
+-- gerente, e o atrito recorta a conversa pela janela antes de agregar.
+-- Índices novos cobrem o que a tela filtra e ordena e o que o funil junta.
+
+create index if not exists idx_messages_org_direction_sent
+  on public.messages (organization_id, direction, sent_at);
+
+create index if not exists idx_lead_activities_lead_perf_id
+  on public.crm_lead_activities (lead_id, performed_at desc, id desc)
+  where lead_id is not null;
+
+create index if not exists idx_lead_activities_contact_perf_id
+  on public.crm_lead_activities (contact_id, performed_at desc, id desc)
+  where contact_id is not null;
+
+create index if not exists idx_lead_activities_stage_changed_lead
+  on public.crm_lead_activities (organization_id, lead_id, performed_at)
+  where type = 'stage_changed';
+
+create index if not exists idx_crm_tasks_org_status_due
+  on public.crm_tasks (organization_id, status, due_date);
+
+create index if not exists idx_crm_tasks_org_lead
+  on public.crm_tasks (organization_id, lead_id)
+  where lead_id is not null;
+
+create index if not exists idx_conversations_org_status_recent
+  on public.conversations (organization_id, status, last_message_at desc nulls last);
+
+create index if not exists idx_conversations_org_contact_recent
+  on public.conversations (organization_id, contact_id, last_message_at desc nulls last)
+  where contact_id is not null;
+
+create or replace function public.fn_painel_comercial(
+  p_org uuid,
+  p_inicio timestamptz,
+  p_fim timestamptz
+) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_funil jsonb;
+  v_equipe jsonb;
+begin
+  -- Definidor para o plano usar o índice. Invoker pagava a RLS linha a linha
+  -- (medido: dezenas de segundos) e estourava statement_timeout. A guarda é a
+  -- da rota do painel: gerente da organização, admin de plataforma, ou o cron.
+  if p_org is null
+     or not (
+       coalesce(auth.role(), '') = 'service_role'
+       or public.fn_is_platform_admin()
+       or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
+     )
+  then
+    return jsonb_build_object('erro', 'sem_permissao');
+  end if;
+
+  if p_org is null
+     or p_inicio is null
+     or p_fim is null
+     or p_inicio >= p_fim
+     or (p_fim - p_inicio) > interval '32 days'
+  then
+    return jsonb_build_object('erro', 'janela_invalida');
+  end if;
+
+  with entradas as (
+    select lower(btrim(s.name)) as nome
+    from public.crm_lead_activities a
+    join public.crm_stages s
+      on s.organization_id = a.organization_id
+     and s.id = (
+       case
+         when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+         then (a.payload->>'to_stage_id')::uuid
+         else null
+       end
+     )
+    where a.organization_id = p_org
+      and a.type = 'stage_changed'
+      and a.performed_at >= p_inicio
+      and a.performed_at < p_fim
+      and not exists (
+        select 1 from public.crm_leads lx
+         where lx.id = a.lead_id
+           and lx.organization_id = p_org
+           and public.fn_contato_e_interno(p_org, lx.contact_id)
+      )
+  ),
+  totais as (
+    select
+      (select count(*)::int from public.crm_leads l
+        where l.organization_id = p_org
+          and not public.fn_contato_e_interno(p_org, l.contact_id)
+          and l.created_at >= p_inicio
+          and l.created_at < p_fim) as lead_novo,
+      (select count(*)::int from entradas where nome = 'em atendimento') as em_atendimento,
+      (select count(*)::int from entradas where nome = 'consulta agendada') as consulta_agendada,
+      (select count(*)::int from entradas where nome = 'consulta realizada') as consulta_realizada,
+      (select count(*)::int from public.crm_leads l
+        where l.organization_id = p_org
+          and not public.fn_contato_e_interno(p_org, l.contact_id)
+          and l.status = 'won'
+          and l.closed_at >= p_inicio
+          and l.closed_at < p_fim) as ganho
+  )
+  select jsonb_build_object(
+    'etapas', jsonb_build_array(
+      jsonb_build_object('id', 'lead_novo', 'total', lead_novo),
+      jsonb_build_object('id', 'em_atendimento', 'total', em_atendimento),
+      jsonb_build_object('id', 'consulta_agendada', 'total', consulta_agendada),
+      jsonb_build_object('id', 'consulta_realizada', 'total', consulta_realizada),
+      jsonb_build_object('id', 'ganho', 'total', ganho)
+    ),
+    'conversoes', jsonb_build_array(
+      jsonb_build_object(
+        'de', 'lead_novo',
+        'para', 'em_atendimento',
+        'taxa', case when lead_novo > 0 then round(em_atendimento::numeric / lead_novo, 4) else null end
+      ),
+      jsonb_build_object(
+        'de', 'em_atendimento',
+        'para', 'consulta_agendada',
+        'taxa', case when em_atendimento > 0 then round(consulta_agendada::numeric / em_atendimento, 4) else null end
+      ),
+      jsonb_build_object(
+        'de', 'consulta_agendada',
+        'para', 'consulta_realizada',
+        'taxa', case when consulta_agendada > 0 then round(consulta_realizada::numeric / consulta_agendada, 4) else null end
+      ),
+      jsonb_build_object(
+        'de', 'consulta_realizada',
+        'para', 'ganho',
+        'taxa', case when consulta_realizada > 0 then round(ganho::numeric / consulta_realizada, 4) else null end
+      )
+    )
+  ) into v_funil
+  from totais;
+
+  with dias as (
+    select gs::date as dia
+    from generate_series(
+      (p_inicio at time zone 'America/Sao_Paulo')::date,
+      ((p_fim - interval '1 microsecond') at time zone 'America/Sao_Paulo')::date,
+      interval '1 day'
+    ) as gs
+  ),
+  leads_novos as (
+    select l.owner_user_id, (l.created_at at time zone 'America/Sao_Paulo')::date as dia
+    from public.crm_leads l
+    where l.organization_id = p_org
+          and not public.fn_contato_e_interno(p_org, l.contact_id)
+      and l.created_at >= p_inicio
+      and l.created_at < p_fim
+  ),
+  entradas as (
+    select lower(btrim(s.name)) as nome, l.owner_user_id
+    from public.crm_lead_activities a
+    join public.crm_leads l
+      on l.organization_id = a.organization_id
+     and l.id = a.lead_id
+    join public.crm_stages s
+      on s.organization_id = a.organization_id
+     and s.id = (
+       case
+         when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+         then (a.payload->>'to_stage_id')::uuid
+         else null
+       end
+     )
+    where a.organization_id = p_org
+      and a.type = 'stage_changed'
+      and a.performed_at >= p_inicio
+      and a.performed_at < p_fim
+      and not exists (
+        select 1 from public.crm_leads lx
+         where lx.id = a.lead_id
+           and lx.organization_id = p_org
+           and public.fn_contato_e_interno(p_org, lx.contact_id)
+      )
+  ),
+  ganhos as (
+    select l.owner_user_id, l.currency as moeda, l.value_cents
+    from public.crm_leads l
+    where l.organization_id = p_org
+          and not public.fn_contato_e_interno(p_org, l.contact_id)
+      and l.status = 'won'
+      and l.closed_at >= p_inicio
+      and l.closed_at < p_fim
+  ),
+  msgs as (
+    select m.sent_by_user_id as user_id
+    from public.messages m
+    where m.organization_id = p_org
+      and m.direction = 'outbound'
+      and m.sent_by_user_id is not null
+      and m.status in ('sent', 'delivered', 'read')
+      and m.sent_at >= p_inicio
+      and m.sent_at < p_fim
+  ),
+  responsaveis_conversa as (
+    select distinct c.assigned_to_user_id as user_id
+    from public.messages m
+    join public.conversations c
+      on c.organization_id = m.organization_id
+     and c.id = m.conversation_id
+    where m.organization_id = p_org
+      and m.direction = 'inbound'
+      and m.sent_at >= p_inicio
+      and m.sent_at < p_fim
+      and c.assigned_to_user_id is not null
+  ),
+  inbounds as (
+    select m.conversation_id, min(m.sent_at) as primeiro
+    from public.messages m
+    where m.organization_id = p_org
+      and m.direction = 'inbound'
+      and m.sent_at >= p_inicio
+      and m.sent_at < p_fim
+    group by m.conversation_id
+  ),
+  novas as (
+    select i.conversation_id, i.primeiro
+    from inbounds i
+    where not exists (
+      select 1
+      from public.messages anterior
+      where anterior.organization_id = p_org
+        and anterior.conversation_id = i.conversation_id
+        and anterior.direction = 'inbound'
+        and anterior.sent_at < p_inicio
+    )
+  ),
+  primeira_humana as (
+    select n.primeiro, o.sent_by_user_id as quem, o.sent_at as saida
+    from novas n
+    join lateral (
+      select o.sent_by_user_id, o.sent_at
+      from public.messages o
+      where o.organization_id = p_org
+        and o.conversation_id = n.conversation_id
+        and o.direction = 'outbound'
+        and o.status in ('sent', 'delivered', 'read')
+        and o.sent_by_user_id is not null
+        and o.sent_at >= n.primeiro
+        and o.sent_at < p_fim
+      order by o.sent_at
+      limit 1
+    ) o on true
+  ),
+  agentes as (
+    select uo.user_id
+    from public.user_organizations uo
+    where uo.organization_id = p_org
+      and uo.role = 'agent'
+      and uo.accepted_at is not null
+      and uo.revoked_at is null
+  ),
+  pessoas as (
+    select user_id from agentes
+    union
+    select owner_user_id from leads_novos where owner_user_id is not null
+    union
+    select owner_user_id from ganhos where owner_user_id is not null
+    union
+    select owner_user_id from entradas
+      where owner_user_id is not null
+        and nome in ('em atendimento', 'consulta agendada', 'consulta realizada')
+    union
+    select user_id from msgs
+    union
+    select user_id from responsaveis_conversa
+  ),
+  metricas as (
+    select
+      p.user_id,
+      (
+        select uo.role
+        from public.user_organizations uo
+        where uo.organization_id = p_org
+          and uo.user_id = p.user_id
+          and uo.accepted_at is not null
+          and uo.revoked_at is null
+        limit 1
+      ) as papel,
+      coalesce(ln.leads_recebidos, 0) as leads_recebidos,
+      coalesce(ms.mensagens_enviadas, 0) as mensagens_enviadas,
+      rp.p50_segundos,
+      coalesce(rp.amostra_resposta, 0) as amostra_resposta,
+      coalesce(ag.agendamentos, 0) as agendamentos,
+      coalesce(cr.consultas_realizadas, 0) as consultas_realizadas,
+      coalesce(gv.vendas, 0) as vendas
+    from pessoas p
+    left join (
+      select owner_user_id, count(*)::int as leads_recebidos
+      from leads_novos
+      where owner_user_id is not null
+      group by owner_user_id
+    ) ln on ln.owner_user_id = p.user_id
+    left join (
+      select user_id, count(*)::int as mensagens_enviadas
+      from msgs
+      group by user_id
+    ) ms on ms.user_id = p.user_id
+    left join (
+      select quem as user_id,
+             count(*)::int as amostra_resposta,
+             round((percentile_cont(0.5) within group (
+               order by extract(epoch from (saida - primeiro))
+             ))::numeric, 1) as p50_segundos
+      from primeira_humana
+      group by quem
+    ) rp on rp.user_id = p.user_id
+    left join (
+      select owner_user_id, count(*)::int as agendamentos
+      from entradas
+      where nome = 'consulta agendada' and owner_user_id is not null
+      group by owner_user_id
+    ) ag on ag.owner_user_id = p.user_id
+    left join (
+      select owner_user_id, count(*)::int as consultas_realizadas
+      from entradas
+      where nome = 'consulta realizada' and owner_user_id is not null
+      group by owner_user_id
+    ) cr on cr.owner_user_id = p.user_id
+    left join (
+      select owner_user_id, count(*)::int as vendas
+      from ganhos
+      where owner_user_id is not null
+      group by owner_user_id
+    ) gv on gv.owner_user_id = p.user_id
+  ),
+  ordenadas as (
+    select m.*, row_number() over (order by m.leads_recebidos desc, m.user_id) as pos
+    from metricas m
+  )
+  select jsonb_build_object(
+    'truncada', (select count(*) > 40 from pessoas),
+    'pessoas', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'user_id', o.user_id,
+          'papel', o.papel,
+          'leads_recebidos', o.leads_recebidos,
+          'por_dia', (
+            select coalesce(jsonb_agg(
+              jsonb_build_object(
+                'dia', to_char(d.dia, 'YYYY-MM-DD'),
+                'total', coalesce(n.total, 0)
+              )
+              order by d.dia
+            ), '[]'::jsonb)
+            from dias d
+            left join (
+              select ln.dia, count(*)::int as total
+              from leads_novos ln
+              where ln.owner_user_id = o.user_id
+              group by ln.dia
+            ) n on n.dia = d.dia
+          ),
+          'mensagens_enviadas', o.mensagens_enviadas,
+          'p50_segundos', o.p50_segundos,
+          'amostra_resposta', o.amostra_resposta,
+          'agendamentos', o.agendamentos,
+          'consultas_realizadas', o.consultas_realizadas,
+          'vendas', o.vendas,
+          'valor_por_moeda', (
+            select coalesce(jsonb_agg(jsonb_build_object(
+              'moeda', g.moeda,
+              'quantidade', g.quantidade,
+              'valor_cents', g.valor_cents
+            ) order by g.moeda nulls last), '[]'::jsonb)
+            from (
+              select ga.moeda,
+                     count(*)::int as quantidade,
+                     coalesce(sum(ga.value_cents), 0)::bigint as valor_cents
+              from ganhos ga
+              where ga.owner_user_id = o.user_id
+              group by ga.moeda
+            ) g
+          ),
+          'conversao', case
+            when o.leads_recebidos > 0 then round(o.vendas::numeric / o.leads_recebidos, 4)
+            else null
+          end
+        )
+        order by o.leads_recebidos desc, o.user_id
+      )
+      from ordenadas o
+      where o.pos <= 40
+    ), '[]'::jsonb),
+    'sem_responsavel', jsonb_build_object(
+      'leads_recebidos', (select count(*)::int from leads_novos where owner_user_id is null),
+      'agendamentos', (
+        select count(*)::int from entradas
+        where nome = 'consulta agendada' and owner_user_id is null
+      ),
+      'consultas_realizadas', (
+        select count(*)::int from entradas
+        where nome = 'consulta realizada' and owner_user_id is null
+      ),
+      'vendas', (select count(*)::int from ganhos where owner_user_id is null),
+      'valor_por_moeda', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'moeda', g.moeda,
+          'quantidade', g.quantidade,
+          'valor_cents', g.valor_cents
+        ) order by g.moeda nulls last)
+        from (
+          select ga.moeda,
+                 count(*)::int as quantidade,
+                 coalesce(sum(ga.value_cents), 0)::bigint as valor_cents
+          from ganhos ga
+          where ga.owner_user_id is null
+          group by ga.moeda
+        ) g
+      ), '[]'::jsonb)
+    )
+  ) into v_equipe;
+
+  return jsonb_build_object('funil', v_funil, 'equipe', v_equipe);
+end;
+$fn$;
+
+
+revoke all on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) from public, anon;
+grant execute on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) to authenticated, service_role;
+
+comment on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) is
+  'Funil do período e comparativo de quem vende. Security definer com guarda de gerente: o índice vale e a RLS não é relida linha a linha. Número interno fica de fora. Não devolve nome, só user_id.';
+
+create or replace function public.fn_atrito_metrics(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_abandono_horas int default 72,
+  p_repeticao_min float8 default 0.7,
+  p_espera_horas int default 4
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  -- DENOMINADOR DEFINITIVO: demandas encerradas na janela. Não mais os casos.
+  demandas_j as (
+    select d.id, d.agent_case_id, d.aberta_em, d.fechada_em, d.desfecho
+      from public.demandas d
+     where d.organization_id = p_org
+       and d.fechada_em is not null
+       and d.fechada_em >= p_from
+       and d.fechada_em <  p_to
+  ),
+  -- Turnos: mensagens de TODAS as conversas da demanda (N:N), dentro da vida
+  -- dela. Uma demanda que atravessou dois canais soma os dois.
+  turnos as (
+    select d.id,
+           (select count(*)
+              from public.demanda_conversas dc
+              join public.messages m
+                on m.conversation_id = dc.conversation_id
+               and m.organization_id = p_org
+               and m.sent_at >= d.aberta_em
+               and m.sent_at <  d.fechada_em
+             where dc.demanda_id = d.id) as n
+      from demandas_j d
+  ),
+  -- Insistência: só existe onde houve caso. O payload declara o denominador
+  -- próprio (`demandas_com_caso`) para o número não ser lido como se fosse
+  -- sobre o total.
+  insistencia as (
+    select avg(c.followup_attempts)::float8 as media,
+           max(c.followup_attempts)         as maximo,
+           count(*)                         as base
+      from demandas_j d
+      join public.agent_cases c on c.id = d.agent_case_id
+  ),
+  humano as (
+    select e.case_id, count(*) as intervencoes, min(e.created_at) as primeiro_toque
+      from public.agent_case_events e
+      join demandas_j d on d.agent_case_id = e.case_id
+     where e.organization_id = p_org and e.actor_kind = 'human'
+     group by e.case_id
+  ),
+  espera_fila as (
+    select extract(epoch from (h.primeiro_toque - d.aberta_em)) as segundos
+      from demandas_j d join humano h on h.case_id = d.agent_case_id
+     where h.primeiro_toque > d.aberta_em
+  ),
+  retrabalho as (
+    select count(distinct e.case_id) as n
+      from public.agent_case_events e
+      join demandas_j d on d.agent_case_id = e.case_id
+     where e.organization_id = p_org
+       and (e.kind = 'escalated' or e.human_action = 'escalate')
+  ),
+  abandono as (
+    select
+      count(*) filter (
+        where cv.last_outbound_at >= p_from and cv.last_outbound_at < p_to
+          and (cv.last_inbound_at is null or cv.last_outbound_at > cv.last_inbound_at)
+          and cv.last_outbound_at < now() - make_interval(hours => p_abandono_horas)
+          and cv.status not in ('resolved', 'closed')
+      ) as abandonadas,
+      count(*) filter (
+        where cv.last_outbound_at >= p_from and cv.last_outbound_at < p_to
+      ) as com_fala_nossa
+      from public.conversations cv
+     where cv.organization_id = p_org
+       and cv.last_outbound_at >= p_from
+       and cv.last_outbound_at < p_to
+  ),
+  -- INVARIANTE 4, agora VERIFICÁVEL: demanda aberta sem próximo passo é o
+  -- vazamento que a doutrina proíbe. Antes da 0119 isto não era enumerável.
+  sem_proximo_passo as (
+    select count(*) as n
+      from public.demandas d
+     where d.organization_id = p_org
+       and d.fechada_em is null
+       and d.proximo_passo is null
+  ),
+  demandas_abertas as (
+    select count(*) as n from public.demandas d
+     where d.organization_id = p_org and d.fechada_em is null
+  ),
+  inbounds as (
+    select m.conversation_id, m.sent_at, m.body,
+           lag(m.body)    over (partition by m.conversation_id order by m.sent_at) as body_anterior,
+           lag(m.sent_at) over (partition by m.conversation_id order by m.sent_at) as sent_at_anterior
+      from public.messages m
+     where m.organization_id = p_org and m.direction = 'inbound' and m.body is not null
+       and m.sent_at >= p_from and m.sent_at < p_to
+  ),
+  repeticao as (
+    select
+      count(*) filter (
+        where i.body_anterior is not null
+          and exists (select 1 from public.messages o
+                       where o.organization_id = p_org and o.conversation_id = i.conversation_id
+                         and o.direction = 'outbound'
+                         and o.sent_at > i.sent_at_anterior and o.sent_at < i.sent_at)
+          and public.fn_atrito_jaccard(i.body, i.body_anterior) >= p_repeticao_min
+      ) as repetidas,
+      count(*) filter (
+        where i.body_anterior is not null
+          and exists (select 1 from public.messages o
+                       where o.organization_id = p_org and o.conversation_id = i.conversation_id
+                         and o.direction = 'outbound'
+                         and o.sent_at > i.sent_at_anterior and o.sent_at < i.sent_at)
+      ) as com_resposta_no_meio
+      from inbounds i
+  ),
+  espera_calada as (
+    select count(*) filter (where prox.espera_s > p_espera_horas * 3600) as caladas,
+           count(*) as com_resposta,
+           percentile_cont(0.9) within group (order by prox.espera_s) as p90_s
+      from (
+        select extract(epoch from (
+                 (select min(o.sent_at) from public.messages o
+                   where o.organization_id = p_org and o.conversation_id = m.conversation_id
+                     and o.direction = 'outbound' and o.sent_at > m.sent_at) - m.sent_at)) as espera_s
+          from public.messages m
+         where m.organization_id = p_org and m.direction = 'inbound'
+           and m.sent_at >= p_from and m.sent_at < p_to
+      ) prox
+     where prox.espera_s is not null
+  ),
+  envios as (
+    select count(*) filter (where m.sent_via = 'ai')              as por_ia,
+           count(*) filter (where m.sent_via = 'automation')      as por_automacao,
+           count(*) filter (where m.sent_via = 'system')          as por_integracao,
+           count(*) filter (where m.sent_via = 'user')            as por_humano_no_sistema,
+           count(*) filter (where m.sent_via = 'external_device') as por_humano_fora
+      from public.messages m
+     where m.organization_id = p_org and m.direction = 'outbound'
+       and m.sent_at >= p_from and m.sent_at < p_to
+  ),
+  vetos as (
+    select count(*) filter (where t.vetoed_gate is not null) as vetados,
+           count(distinct t.job_id) as execucoes
+      from public.before_send_traces t
+     where t.organization_id = p_org and t.created_at >= p_from and t.created_at < p_to
+  ),
+  descadastros as (
+    select count(*) as n from public.contacts c
+     where c.organization_id = p_org and c.blocked_at is not null
+       and c.blocked_at >= p_from and c.blocked_at < p_to
+  ),
+  pedidos_humano as (
+    select count(*) as n from public.crm_lead_activities a
+     where a.organization_id = p_org and a.type = 'handoff_triggered'
+       and a.performed_at >= p_from and a.performed_at < p_to
+  ),
+  -- ─── O LAÇO DE RETORNO DA PASSAGEM (migration 0294) ──────────────────────
+  -- A pergunta que mede se o briefing serviu para alguma coisa: DEPOIS de a IA
+  -- passar a conversa, o cliente precisou repetir o que já tinha dito? Se o
+  -- contexto chegou a quem assumiu, a repetição cai; se não chegou, ela não
+  -- muda — e a feature é decoração.
+  --
+  -- A RÉGUA, escrita para o número não envelhecer:
+  --   · limiar         = `p_repeticao_min` (0.7), o MESMO do índice de
+  --                      repergunta — dois limiares para o mesmo fenômeno
+  --                      fariam dois números incomparáveis na mesma tela;
+  --   · janela         = 24 h depois da passagem. Mais que isso já é outra
+  --                      conversa; menos deixaria de fora o atendente que
+  --                      assumiu no dia seguinte;
+  --   · denominador    = passagens em que o cliente VOLTOU A FALAR. Sem fala
+  --                      nova não há repetição a medir, e contá-las como "não
+  --                      repetiu" inflaria o número para o lado bonito. É a
+  --                      mesma regra de `lib/metrics/atrito.ts`: ausência de
+  --                      dado é `null`, nunca `0` — e é a razão de as DUAS
+  --                      chaves saírem daqui (numerador e denominador), em vez
+  --                      de uma razão já calculada.
+  repeticao_pos_passagem as (
+    select count(*) filter (where r.repetiu) as repetidas,
+           count(*)                          as medidas
+      from (
+        select p.id,
+               exists (
+                 select 1
+                   from public.messages depois
+                   join public.messages antes
+                     on antes.organization_id = depois.organization_id
+                    and antes.conversation_id = depois.conversation_id
+                    and antes.direction = 'inbound'
+                    and antes.body is not null
+                    and antes.sent_at < p.criado_em
+                  where depois.organization_id = p.organization_id
+                    and depois.conversation_id = p.conversation_id
+                    and depois.direction = 'inbound'
+                    and depois.body is not null
+                    and depois.sent_at > p.criado_em
+                    and depois.sent_at < p.criado_em + interval '24 hours'
+                    and public.fn_atrito_jaccard(depois.body, antes.body) >= p_repeticao_min
+               ) as repetiu
+          from public.passagens_de_atendimento p
+         where p.organization_id = p_org
+           and p.criado_em >= p_from and p.criado_em < p_to
+           and exists (
+             select 1 from public.messages m
+              where m.organization_id = p.organization_id
+                and m.conversation_id = p.conversation_id
+                and m.direction = 'inbound'
+                and m.body is not null
+                and m.sent_at > p.criado_em
+                and m.sent_at < p.criado_em + interval '24 hours'
+           )
+      ) r
+  ),
+  eficiencia as (
+    select count(*) filter (where status = 'won')  as ganhos,
+           count(*) filter (
+             where status = 'lost'
+               -- A transferência entre funis não é perda comercial (migration 0266).
+               and coalesce(lost_reason, '') <> 'moved_to_another_pipeline'
+           ) as perdidos
+      from public.crm_leads
+     where organization_id = p_org and status in ('won', 'lost')
+       and closed_at >= p_from and closed_at < p_to
+  )
+  select jsonb_build_object(
+    'escopo', jsonb_build_object(
+      'demandas',            (select count(*) from demandas_j),
+      'demandas_com_caso',   (select base from insistencia),
+      'demandas_abertas',    (select n from demandas_abertas),
+      'de', p_from, 'ate', p_to,
+      'abandono_horas', p_abandono_horas,
+      'repeticao_min',  p_repeticao_min,
+      'espera_horas',   p_espera_horas,
+      -- Marca a régua do denominador: quem comparar dois períodos precisa saber
+      -- se foram medidos sobre casos ou sobre demandas.
+      'denominador', 'demandas'
+    ),
+    'cliente', jsonb_build_object(
+      'turnos_p50',        (select percentile_cont(0.5) within group (order by n) from turnos),
+      'turnos_p90',        (select percentile_cont(0.9) within group (order by n) from turnos),
+      'insistencia_media', (select media  from insistencia),
+      'insistencia_max',   (select maximo from insistencia),
+      'pedidos_de_humano', (select n from pedidos_humano),
+      'descadastros',      (select n from descadastros),
+      'abandonos',         (select abandonadas   from abandono),
+      'conversas_com_fala_nossa', (select com_fala_nossa from abandono),
+      'reperguntas',              (select repetidas            from repeticao),
+      'perguntas_com_resposta',   (select com_resposta_no_meio from repeticao),
+      'esperas_caladas',          (select caladas      from espera_calada),
+      'esperas_medidas',          (select com_resposta from espera_calada),
+      'espera_resposta_p90_s',    (select p90_s        from espera_calada),
+      -- As duas chaves do laço da passagem (0294). Numerador e denominador
+      -- SEPARADOS de propósito: a razão é calculada na borda, que é onde
+      -- mora a regra de devolver `null` quando o denominador é zero.
+      'repeticao_pos_passagem',   (select repetidas from repeticao_pos_passagem),
+      'passagens_medidas',        (select medidas   from repeticao_pos_passagem)
+    ),
+    'empresa', jsonb_build_object(
+      'intervencoes_por_demanda', (select avg(coalesce(h.intervencoes, 0))::float8
+                                     from demandas_j d left join humano h on h.case_id = d.agent_case_id),
+      'espera_humana_p50_s',      (select percentile_cont(0.5) within group (order by segundos) from espera_fila),
+      'espera_humana_p90_s',      (select percentile_cont(0.9) within group (order by segundos) from espera_fila),
+      'retrabalho',               (select n from retrabalho),
+      'vetos',                    (select vetados  from vetos),
+      'execucoes_medidas',        (select execucoes from vetos),
+      'envios_por_ia',            (select por_ia                from envios),
+      'envios_por_automacao',     (select por_automacao         from envios),
+      'envios_por_integracao',    (select por_integracao        from envios),
+      'envios_humano_no_sistema', (select por_humano_no_sistema from envios),
+      'envios_humano_fora',       (select por_humano_fora       from envios),
+      -- O invariante 4 vira NÚMERO na tela: demanda aberta sem próximo passo é
+      -- vazamento, e vazamento invisível é o que a doutrina inteira combate.
+      'demandas_sem_proximo_passo', (select n from sem_proximo_passo)
+    ),
+    'eficiencia', jsonb_build_object(
+      'ganhos',   (select ganhos   from eficiencia),
+      'perdidos', (select perdidos from eficiencia)
+    )
+  );
+$$;
+
+
+revoke all on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int) from public, anon;
+grant execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -62115,1741 +63854,3 @@ comment on column public.webhook_sources.reuse_open_lead is
 
 comment on column public.webhook_sources.capture_source is
   'Nome anotado em source_metadata.capture_source do card NOVO. Não substitui crm_leads.source, que continua webhook. NULL não anota nome extra.';
-
-
-
--- ---- painel honesto, números internos e funil por passagem (migration 0701) ----
--- manifest: Painel honesto — valor do ganho fica na aplicação; números internos (lista e marca no contato, sem telefone semeado) saem do painel, do funil, do e-mail diário e da cadência; o funil conta a passagem real de cada etapa, não a maior posição já alcançada.
--- 0701: o funil deixa de usar GREATEST/pos_max. Comparecimento e agendamento
--- contam quem passou por aquela etapa (histórico stage_changed ou a etapa
--- atual), dentro da safra do período. contacts.is_internal e
--- organizations.settings.numeros_internos identificam a própria clínica.
-
-alter table public.contacts
-  add column if not exists is_internal boolean not null default false;
-
-comment on column public.contacts.is_internal is
-  'Número da própria clínica. O admin marca na ficha ou cadastra o telefone em Configurações. A migration não grava telefone nenhum.';
-
-create or replace function public.fn_contato_e_interno(p_org uuid, p_contact uuid)
-returns boolean
-language sql
-stable
-security invoker
-set search_path = ''
-as $fn$
-  select coalesce((
-    select c.is_internal
-        or exists (
-          select 1
-            from public.organizations o,
-                 jsonb_array_elements_text(coalesce(o.settings->'numeros_internos', '[]'::jsonb)) n(num)
-           where o.id = c.organization_id
-             and public.fn_telefone_variantes(c.phone_number)
-                 && public.fn_telefone_variantes(n.num)
-        )
-      from public.contacts c
-     where c.id = p_contact
-       and c.organization_id = p_org
-       and p_contact is not null
-  ), false);
-$fn$;
-
-comment on function public.fn_contato_e_interno(uuid, uuid) is
-  'Verdadeiro se o contato está marcado como interno ou se o telefone casa com organizations.settings.numeros_internos. Contato nulo é falso.';
-
-revoke all on function public.fn_contato_e_interno(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.fn_contato_e_interno(uuid, uuid) to service_role;
-
-create or replace function public.fn_painel_comercial_v2(
-  p_org uuid,
-  p_inicio timestamptz,
-  p_fim timestamptz,
-  p_pipeline uuid default null
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $fn$
-declare
-  v_pipeline uuid;
-  v_pipeline_nome text;
-  v_pos_agend numeric;
-  v_pos_comp numeric;
-  v_out jsonb;
-begin
-  -- Mesma guarda da fn_painel_rastreio (0692): definer para não pagar a RLS
-  -- linha a linha num agregado (medido: 52 s sob RLS num banco Micro), mas só
-  -- para manager+ da própria organização (ou admin de plataforma) com MFA provado.
-  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
-  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
-  if p_org is null
-     or not (
-       coalesce(auth.role(), '') = 'service_role'
-       or (public.fn_session_mfa_proven() and (
-         public.fn_is_platform_admin()
-         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
-       ))
-     )
-  then
-    return jsonb_build_object('erro', 'sem_permissao');
-  end if;
-
-  if p_org is null or p_inicio is null or p_fim is null or p_inicio >= p_fim
-     or (p_fim - p_inicio) > interval '370 days' then
-    return jsonb_build_object('erro', 'janela_invalida');
-  end if;
-
-  select p.id, p.name into v_pipeline, v_pipeline_nome
-    from public.crm_pipelines p
-   where p.organization_id = p_org
-     and coalesce(p.is_archived, false) = false
-     and (p.id = p_pipeline or (p_pipeline is null and p.is_default))
-   order by p.is_default desc
-   limit 1;
-  if v_pipeline is null then
-    return jsonb_build_object('erro', 'funil_inexistente');
-  end if;
-
-  select min(s.position) filter (where lower(s.name) like '%agend%'),
-         coalesce(min(s.position) filter (where lower(s.name) like '%compareceu%'),
-                  min(s.position) filter (where lower(s.name) like '%realizad%' and lower(s.name) not like '%agend%'))
-    into v_pos_agend, v_pos_comp
-    from public.crm_stages s
-   where s.pipeline_id = v_pipeline and coalesce(s.is_archived, false) = false
-     and not s.is_lost;
-
-  with etapas as (
-    select s.id, s.name, s.position, s.is_won, s.is_lost, s.win_probability, s.color,
-           (s.is_lost
-            or lower(s.name) ~ '^(follow-up|follow up|sem resposta|reativa|desqualific)') as lateral_
-      from public.crm_stages s
-     where s.pipeline_id = v_pipeline and coalesce(s.is_archived, false) = false
-  ),
-  escada as (
-    select e.*, row_number() over (order by e.position) as degrau
-      from etapas e where not e.lateral_
-  ),
-  leads as (
-    select l.id, l.title, l.status, l.value_cents, l.currency, l.created_at, l.closed_at,
-           l.last_activity_at, l.owner_user_id, l.stage_id, l.lost_reason, l.contact_id,
-           l.source, l.source_metadata, l.tags, l.expected_close_date
-      from public.crm_leads l
-     where l.organization_id = p_org and l.pipeline_id = v_pipeline
-       and not public.fn_contato_e_interno(p_org, l.contact_id)
-  ),
-  passagens as (
-    -- Passagem real: a etapa em que o negócio está agora, mais cada etapa
-    -- que o histórico registra (para onde foi e de onde saiu). Não se infere
-    -- etapa anterior a partir de uma posterior, nem ganho = topo do funil.
-    select l.id as lead_id, es.id as stage_id
-      from leads l
-      join escada es on es.id = l.stage_id
-     where l.created_at >= p_inicio and l.created_at < p_fim
-    union
-    select l.id, es.id
-      from leads l
-      join public.crm_lead_activities a
-        on a.lead_id = l.id
-       and a.organization_id = p_org
-       and a.type = 'stage_changed'
-      join escada es on es.id = case
-        when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        then (a.payload->>'to_stage_id')::uuid end
-     where l.created_at >= p_inicio and l.created_at < p_fim
-    union
-    select l.id, es.id
-      from leads l
-      join public.crm_lead_activities a
-        on a.lead_id = l.id
-       and a.organization_id = p_org
-       and a.type = 'stage_changed'
-      join escada es on es.id = case
-        when coalesce(a.payload->>'from_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        then (a.payload->>'from_stage_id')::uuid end
-     where l.created_at >= p_inicio and l.created_at < p_fim
-  ),
-  safra as (
-    select l.*,
-           exists (
-             select 1 from passagens p
-             join escada e on e.id = p.stage_id and e.position = v_pos_agend
-            where p.lead_id = l.id
-           ) as passou_agend,
-           exists (
-             select 1 from passagens p
-             join escada e on e.id = p.stage_id and e.position = v_pos_comp
-            where p.lead_id = l.id
-           ) as passou_comp,
-           public.fn_painel_rotulo_canal(l.source, l.source_metadata, l.tags, v_pipeline_nome) as canal,
-           public.fn_painel_rotulo_anuncio(l.source_metadata) as anuncio
-      from leads l
-     where l.created_at >= p_inicio and l.created_at < p_fim
-  ),
-  ganhos_periodo as (
-    select * from leads where status = 'won' and closed_at >= p_inicio and closed_at < p_fim
-  ),
-  abertos as (
-    select l.*, e.win_probability, e.name as etapa_nome
-      from leads l left join etapas e on e.id = l.stage_id
-     where l.status = 'open'
-  )
-  select jsonb_build_object(
-    'pipeline', jsonb_build_object('id', v_pipeline, 'nome', v_pipeline_nome),
-    'pipelines', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'nome', p.name, 'padrao', p.is_default) order by p.is_default desc, p.position, p.name), '[]'::jsonb)
-                    from public.crm_pipelines p where p.organization_id = p_org and coalesce(p.is_archived, false) = false),
-    'kpis', jsonb_build_object(
-      'leads', (select count(*) from safra),
-      'agendamentos', case when v_pos_agend is null then null else (select count(*) from safra where passou_agend) end,
-      'comparecimentos', case when v_pos_comp is null then null else (select count(*) from safra where passou_comp) end,
-      'vendas', (select count(*) from ganhos_periodo),
-      'faturamento_cents', (select coalesce(sum(value_cents), 0) from ganhos_periodo),
-      'vendas_com_valor', (select count(*) from ganhos_periodo where coalesce(value_cents, 0) > 0),
-      'vendas_da_safra', (select count(*) from safra where status = 'won'),
-      'pipeline_aberto_cents', (select coalesce(sum(value_cents), 0) from abertos),
-      'abertos', (select count(*) from abertos),
-      'abertos_com_valor', (select count(*) from abertos where coalesce(value_cents, 0) > 0),
-      'previsao_cents', (select coalesce(sum(round(value_cents * win_probability / 100.0)), 0) from abertos where win_probability is not null and coalesce(value_cents, 0) > 0),
-      'abertos_sem_responsavel', (select count(*) from abertos where owner_user_id is null),
-      'perdidos', (select count(*) from leads where status = 'lost' and closed_at >= p_inicio and closed_at < p_fim)
-    ),
-    'funil', (select coalesce(jsonb_agg(jsonb_build_object(
-                'etapa_id', es.id, 'nome', es.name, 'degrau', es.degrau, 'ganho', es.is_won,
-                'probabilidade', es.win_probability,
-                'chegaram', (select count(distinct p.lead_id) from passagens p where p.stage_id = es.id),
-                'agora', (select count(*) from leads l where l.stage_id = es.id and l.status <> 'lost')
-              ) order by es.position), '[]'::jsonb) from escada es),
-    'laterais', (select coalesce(jsonb_agg(jsonb_build_object(
-                   'etapa_id', e.id, 'nome', e.name, 'perda', e.is_lost,
-                   'agora', (select count(*) from leads l where l.stage_id = e.id)
-                 ) order by e.position), '[]'::jsonb) from etapas e where e.lateral_),
-    'canais', (select coalesce(jsonb_agg(c order by (c->>'leads')::int desc), '[]'::jsonb) from (
-                 select jsonb_build_object(
-                   'canal', canal,
-                   'leads', count(*),
-                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
-                   'vendas', count(*) filter (where status = 'won'),
-                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
-                 ) as c
-                 from safra group by canal) x),
-    'anuncios', (select coalesce(jsonb_agg(c order by (c->>'leads')::int desc), '[]'::jsonb) from (
-                 select jsonb_build_object(
-                   'anuncio', anuncio, 'canal', min(canal),
-                   'leads', count(*),
-                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
-                   'vendas', count(*) filter (where status = 'won'),
-                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
-                 ) as c
-                 from safra where anuncio is not null group by anuncio order by count(*) desc limit 20) x),
-    -- Por ID de anúncio da Meta (source_metadata.ad_id, gravado no clique para o
-    -- WhatsApp): a rota do dashboard junta isto ao gasto por anúncio lido da
-    -- Meta e agrupa por campanha para o ROI.
-    'por_anuncio_id', (select coalesce(jsonb_agg(c), '[]'::jsonb) from (
-                 select jsonb_build_object(
-                   'ad_id', source_metadata->>'ad_id',
-                   'anuncio', min(anuncio),
-                   'leads', count(*),
-                   'agendamentos', case when v_pos_agend is null then null else count(*) filter (where passou_agend) end,
-                   'vendas', count(*) filter (where status = 'won'),
-                   'valor_cents', coalesce(sum(value_cents) filter (where status = 'won'), 0)
-                 ) as c
-                 from safra where coalesce(source_metadata->>'ad_id', '') ~ '^[0-9]{5,30}$'
-                 group by source_metadata->>'ad_id') x),
-    'sem_anuncio', (select count(*) from safra where anuncio is null),
-    'diario', (with dias as (
-                   select g.dia::date as dia
-                     from generate_series((p_inicio at time zone 'America/Sao_Paulo')::date,
-                                          ((p_fim - interval '1 second') at time zone 'America/Sao_Paulo')::date,
-                                          interval '1 day') g(dia)),
-                 dl as (select (created_at at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
-                          from leads where created_at >= p_inicio and created_at < p_fim group by 1),
-                 dv as (select (closed_at at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
-                          from leads where status = 'won' and closed_at >= p_inicio and closed_at < p_fim group by 1),
-                 da as (select (a.created_at at time zone 'America/Sao_Paulo')::date as dia, count(distinct a.lead_id) as n
-                          from public.crm_lead_activities a
-                          join etapas e on e.id = case when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (a.payload->>'to_stage_id')::uuid end
-                         where a.organization_id = p_org and a.type = 'stage_changed'
-                           and a.created_at >= p_inicio and a.created_at < p_fim
-                           and v_pos_agend is not null and e.position = v_pos_agend
-                           and a.lead_id in (select id from leads)
-                         group by 1)
-               select coalesce(jsonb_agg(jsonb_build_object('dia', d.dia, 'leads', coalesce(dl.n, 0),
-                        'agendamentos', coalesce(da.n, 0), 'vendas', coalesce(dv.n, 0)) order by d.dia), '[]'::jsonb)
-                 from dias d left join dl on dl.dia = d.dia left join dv on dv.dia = d.dia left join da on da.dia = d.dia),
-    'prioridades', (select coalesce(jsonb_agg(x order by (x->>'ordem')::numeric desc nulls last, x->>'ultimo_contato' asc nulls first), '[]'::jsonb) from (
-                 select jsonb_build_object(
-                   'lead_id', a.id,
-                   'titulo', a.title,
-                   'contato', coalesce(nullif(c.display_name, ''), nullif(c.name, ''), a.title),
-                   'contato_id', c.id,
-                   'tem_foto', (c.avatar_storage_path is not null and not coalesce(c.is_anonymized, false)),
-                   'etapa', a.etapa_nome,
-                   'probabilidade', a.win_probability,
-                   'valor_cents', a.value_cents,
-                   'ad_id', a.source_metadata->>'ad_id',
-                   'ad_titulo', a.source_metadata->>'ad_title',
-                   'responsavel_id', a.owner_user_id,
-                   'ultimo_contato', a.last_activity_at,
-                   'ultima_entrada', (select max(cv.last_inbound_at) from public.conversations cv
-                                        where cv.organization_id = p_org and cv.contact_id = a.contact_id),
-                   'ultima_saida', (select max(cv.last_outbound_at) from public.conversations cv
-                                      where cv.organization_id = p_org and cv.contact_id = a.contact_id),
-                   'dias_sem_contato', case when a.last_activity_at is null then null else floor(extract(epoch from (now() - a.last_activity_at)) / 86400) end,
-                   'proxima_tarefa', (select jsonb_build_object('titulo', t.title, 'quando', t.due_date) from public.crm_tasks t
-                                        where t.lead_id = a.id and coalesce(t.status, '') not in ('done', 'completed', 'cancelled', 'concluida')
-                                        order by t.due_date asc nulls last limit 1),
-                   'ordem', coalesce(a.value_cents, 0) * coalesce(a.win_probability, 0) / 100.0
-                          + coalesce(a.win_probability, 0)
-                 ) as x
-                 from abertos a left join public.contacts c on c.id = a.contact_id
-                 order by coalesce(a.value_cents, 0) * coalesce(a.win_probability, 0) desc, coalesce(a.win_probability, 0) desc, a.last_activity_at desc nulls last
-                 limit 12) y),
-    'perdas', (select coalesce(jsonb_agg(jsonb_build_object('motivo', motivo, 'total', n) order by n desc), '[]'::jsonb) from (
-                 select coalesce(nullif(btrim(lost_reason), ''), 'Sem motivo informado') as motivo, count(*) as n
-                   from leads where status = 'lost' and closed_at >= p_inicio and closed_at < p_fim
-                  group by 1) p)
-  ) into v_out;
-
-  return v_out;
-end;
-$fn$;
-
-
-revoke all on function public.fn_painel_comercial_v2(uuid, timestamptz, timestamptz, uuid) from public, anon;
-grant execute on function public.fn_painel_comercial_v2(uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
-
-create or replace function public.fn_conversas_aguardando(p_org uuid)
-returns table (
-  conversation_id uuid,
-  contact_id uuid,
-  nome text,
-  nome_exibicao text,
-  last_inbound_at timestamptz,
-  despedida boolean,
-  ultima_tipo text,
-  ultima_previa text
-)
-language sql
-stable
-set search_path = ''
-as $fn$
-  select cv.id, cv.contact_id, c.name, c.display_name, cv.last_inbound_at,
-         coalesce(public.fn_mensagem_e_despedida(m.type, m.body), false),
-         m.type,
-         left(regexp_replace(coalesce(m.body, ''), '\s+', ' ', 'g'), 90)
-    from public.conversations cv
-    left join public.contacts c on c.id = cv.contact_id
-    left join lateral (
-      select mm.type, mm.body from public.messages mm
-       where mm.conversation_id = cv.id and mm.direction = 'inbound'
-       order by mm.created_at desc limit 1) m on true
-   where cv.organization_id = p_org
-     and cv.status in ('open', 'claimed')
-     and not coalesce(cv.is_group, false)
-     and cv.last_inbound_at > coalesce(cv.last_outbound_at, '-infinity'::timestamptz)
-     and not public.fn_contato_e_interno(p_org, cv.contact_id)
-$fn$;
-
-
-revoke all on function public.fn_conversas_aguardando(uuid) from public, anon, authenticated;
-grant execute on function public.fn_conversas_aguardando(uuid) to service_role;
-
-create or replace function public.fn_dashboard_comercial(
-  p_org uuid,
-  p_inicio timestamptz,
-  p_fim timestamptz,
-  p_pipeline uuid default null
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $fn$
-declare
-  v_atual jsonb;
-  v_anterior jsonb;
-  v_pipeline uuid;
-  v_dur interval;
-  v_mes_ini timestamptz;
-  v_extra jsonb;
-begin
-  -- service_role (cron do resumo diário, sem sessão) passa; o p_org vem do
-  -- servidor, nunca do cliente. Sessão comum continua exigindo MFA e manager+.
-  if p_org is null
-     or not (
-       coalesce(auth.role(), '') = 'service_role'
-       or (public.fn_session_mfa_proven() and (
-         public.fn_is_platform_admin()
-         or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
-       ))
-     )
-  then
-    return jsonb_build_object('erro', 'sem_permissao');
-  end if;
-
-  v_atual := public.fn_painel_comercial_v2(p_org, p_inicio, p_fim, p_pipeline);
-  if v_atual ? 'erro' then
-    return v_atual;
-  end if;
-  v_pipeline := (v_atual->'pipeline'->>'id')::uuid;
-  v_dur := p_fim - p_inicio;
-  v_anterior := public.fn_painel_comercial_v2(p_org, p_inicio - v_dur, p_inicio, v_pipeline);
-  v_mes_ini := (date_trunc('month', now() at time zone 'America/Sao_Paulo')) at time zone 'America/Sao_Paulo';
-
-  select jsonb_build_object(
-    'ciclo_medio_dias', (
-      select round(avg(extract(epoch from (l.closed_at - l.created_at)) / 86400.0)::numeric, 1)
-        from public.crm_leads l
-       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
-         and l.status = 'won' and l.closed_at >= p_inicio and l.closed_at < p_fim
-         and l.closed_at >= l.created_at),
-    'meta_mensal_cents', (select m.valor_cents_mes from public.painel_metas m where m.organization_id = p_org),
-    -- "Fazer agora": pendências de hoje, independentes do período escolhido.
-    'pendencias', jsonb_build_object(
-      'sem_responsavel', (select count(*) from public.crm_leads l
-         where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline and l.status = 'open' and l.owner_user_id is null),
-      'vendas_sem_valor', (select count(*) from public.crm_leads l
-         where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline and l.status = 'won'
-           and l.closed_at >= p_inicio and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0),
-      -- 0697: conversa cuja última mensagem do cliente é só despedida
-      -- (obrigada, ok, combinado, figurinha) não conta como esperando resposta.
-      'sem_resposta', (select count(*) from public.fn_conversas_aguardando(p_org) a where not a.despedida),
-      'sem_resposta_24h', (select count(*) from public.fn_conversas_aguardando(p_org) a
-         where not a.despedida and a.last_inbound_at < now() - interval '24 hours'),
-      'sem_resposta_despedida', (select count(*) from public.fn_conversas_aguardando(p_org) a where a.despedida),
-      'tarefas_vencidas', (select count(*) from public.crm_tasks t
-         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
-           and t.due_date < now()),
-      'tarefas_hoje', (select count(*) from public.crm_tasks t
-         where t.organization_id = p_org and coalesce(t.status, '') in ('pending', 'open', 'todo', 'in_progress')
-           and t.due_date >= now()
-           and t.due_date < (date_trunc('day', now() at time zone 'America/Sao_Paulo') + interval '1 day') at time zone 'America/Sao_Paulo')),
-    'vendas_mes', (
-      select jsonb_build_object('quantidade', count(*), 'valor_cents', coalesce(sum(l.value_cents), 0))
-        from public.crm_leads l
-       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
-         and l.status = 'won' and l.closed_at >= v_mes_ini and l.closed_at <= now()),
-    -- 0697: a lista do "Fazer agora", para fechar direto do dashboard. As
-    -- que precisam de resposta primeiro; dentro de cada grupo, a mais recente.
-    'aguardando', (
-      select coalesce(jsonb_agg(jsonb_build_object(
-               'conversation_id', a.conversation_id,
-               'contact_id', a.contact_id,
-               'nome', a.nome, 'nome_exibicao', a.nome_exibicao,
-               'last_inbound_at', a.last_inbound_at,
-               'despedida', a.despedida,
-               'tipo', a.ultima_tipo,
-               'previa', a.ultima_previa) order by a.despedida, a.last_inbound_at desc), '[]'::jsonb)
-        from (select * from public.fn_conversas_aguardando(p_org) x order by x.despedida, x.last_inbound_at desc limit 60) a),
-    -- 0697: tempo da criação do lead até a PRIMEIRA chegada em cada etapa
-    -- (histórico lead.stage_changed do event_log, gravado desde 20/10/2026),
-    -- para os leads que entraram no período (mesma safra do funil). Lead que
-    -- pulou a etapa ou nasceu nela não entra na conta daquela etapa.
-    'tempos_etapas', (
-      select coalesce(jsonb_agg(jsonb_build_object(
-               'stage_id', s.id, 'nome', s.name, 'leads', x.n,
-               'media_dias', x.media, 'mediana_dias', x.mediana) order by s.position), '[]'::jsonb)
-        from public.crm_stages s
-        cross join lateral (
-          select count(*) as n,
-                 round(avg(a.d)::numeric, 1) as media,
-                 round((percentile_cont(0.5) within group (order by a.d))::numeric, 1) as mediana
-            from (
-              select greatest(0, extract(epoch from (min(e.created_at) - l.created_at)) / 86400.0) as d
-                from public.crm_leads l
-                join public.event_log e
-                  on e.entity_id = l.id and e.organization_id = p_org
-                 and e.event_type = 'lead.stage_changed'
-                 and e.payload->>'to_stage_id' = s.id::text
-               where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id) and l.pipeline_id = v_pipeline
-                 and l.created_at >= p_inicio and l.created_at < p_fim
-               group by l.id, l.created_at) a
-        ) x
-       where s.pipeline_id = v_pipeline
-         and s.position > (select min(s0.position) from public.crm_stages s0 where s0.pipeline_id = v_pipeline)),
-    'interesses', (
-      select coalesce(jsonb_object_agg(l.id::text, i.interesse), '{}'::jsonb)
-        from public.crm_leads l
-        cross join lateral (
-          select coalesce(
-            nullif(btrim(l.custom_fields->>'interesse'), ''),
-            (select initcap(t) from unnest(coalesce(l.tags, '{}'::text[])) t
-              where lower(t) in ('silver', 'ouro', 'tricologia', 'spa', 'lipedema', 'consulta', 'soroterapia', 'emagrecimento')
-              limit 1)
-          ) as interesse
-        ) i
-       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-         and l.id in (select (e->>'lead_id')::uuid from jsonb_array_elements(v_atual->'prioridades') e)
-         and i.interesse is not null)
-  ) into v_extra;
-
-  return v_atual
-    || jsonb_build_object(
-         'anterior', jsonb_build_object(
-           'inicio', p_inicio - v_dur,
-           'fim', p_inicio,
-           'kpis', v_anterior->'kpis',
-           'funil_topo', v_anterior->'funil'->0->'chegaram',
-           'funil_fim', v_anterior->'funil'->-1->'chegaram',
-           -- 0697: base do custo por lead do período anterior.
-           'leads_de_anuncio', (select coalesce(sum((e->>'leads')::int), 0)
-                                  from jsonb_array_elements(coalesce(v_anterior->'por_anuncio_id', '[]'::jsonb)) e)),
-         'extra', v_extra);
-end;
-$fn$;
-
-
-revoke all on function public.fn_dashboard_comercial(uuid, timestamptz, timestamptz, uuid) from public, anon;
-grant execute on function public.fn_dashboard_comercial(uuid, timestamptz, timestamptz, uuid) to authenticated, service_role;
-
-create or replace function public.fn_resumo_ceo(
-  p_org uuid,
-  p_inicio timestamptz,
-  p_fim timestamptz
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $fn$
-declare
-  v_dash jsonb;
-  v_pipeline uuid;
-  v_nome text;
-  v_dur interval;
-  v_ant_ini timestamptz;
-  v_7_ini timestamptz;
-  v_desde timestamptz;
-  v_30_ini timestamptz;
-  v_30_ant timestamptz;
-  v_consulta uuid;
-  v_consulta_nome text;
-  v_pos numeric;
-  v_leads bigint;
-  v_leads_ant bigint;
-  v_leads_7d bigint;
-  v_rec_periodo numeric;
-  v_rec_ant numeric;
-  v_rec_7d numeric;
-  v_vendas_periodo bigint;
-  v_vendas_periodo_sem bigint;
-  v_vendas_30d bigint;
-  v_vendas_30d_sem bigint;
-  v_entrou bigint;
-  v_entrou_ant bigint;
-  v_entrou_7d bigint;
-  v_consulta_agora bigint;
-  v_c30_leads bigint;
-  v_c30_consultas bigint;
-  v_c30_vendas bigint;
-  v_c30_leads_ant bigint;
-  v_c30_consultas_ant bigint;
-  v_c30_vendas_ant bigint;
-  v_conv bigint;
-  v_conv_ant bigint;
-  v_conv_7d bigint;
-  v_recebidas bigint;
-  v_crm bigint;
-  v_celular bigint;
-  v_respondidas bigint;
-  v_sem_resposta bigint;
-  v_mediana numeric;
-  v_funil jsonb;
-  v_gargalo jsonb;
-  v_canais jsonb;
-  v_sessoes jsonb;
-begin
-  -- Só o cron, com a service key. Sessão de usuário não lê isto: o retorno
-  -- atravessa a organização inteira e a guarda da dashboard (manager+) não
-  -- basta para um e-mail de direção.
-  if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
-    return jsonb_build_object('erro', 'sem_permissao');
-  end if;
-  if p_inicio is null or p_fim is null or p_inicio >= p_fim
-     or (p_fim - p_inicio) > interval '14 days' then
-    return jsonb_build_object('erro', 'janela_invalida');
-  end if;
-
-  v_dash := public.fn_dashboard_comercial(p_org, p_inicio, p_fim, null);
-  if v_dash ? 'erro' then
-    return v_dash;
-  end if;
-
-  v_pipeline := (v_dash->'pipeline'->>'id')::uuid;
-  v_nome := v_dash->'pipeline'->>'nome';
-  v_dur := p_fim - p_inicio;
-  v_ant_ini := p_inicio - v_dur;
-  v_7_ini := p_inicio - interval '7 days';
-  v_desde := least(v_ant_ini, v_7_ini);
-  v_30_ini := p_fim - interval '30 days';
-  v_30_ant := p_fim - interval '60 days';
-
-  select count(*) filter (where l.created_at >= p_inicio and l.created_at < p_fim),
-         count(*) filter (where l.created_at >= v_ant_ini and l.created_at < p_inicio),
-         count(*) filter (where l.created_at >= v_7_ini and l.created_at < p_inicio)
-    into v_leads, v_leads_ant, v_leads_7d
-    from public.crm_leads l
-   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-     and l.pipeline_id = v_pipeline
-     and l.source <> 'importacao_planilha'
-     and l.created_at >= v_desde
-     and l.created_at < p_fim;
-
-  select coalesce(sum(l.value_cents) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim), 0),
-         coalesce(sum(l.value_cents) filter (where l.closed_at >= v_ant_ini and l.closed_at < p_inicio), 0),
-         coalesce(sum(l.value_cents) filter (where l.closed_at >= v_7_ini and l.closed_at < p_inicio), 0),
-         count(*) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim),
-         count(*) filter (where l.closed_at >= p_inicio and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0),
-         count(*) filter (where l.closed_at >= v_30_ini and l.closed_at < p_fim),
-         count(*) filter (where l.closed_at >= v_30_ini and l.closed_at < p_fim and coalesce(l.value_cents, 0) = 0)
-    into v_rec_periodo, v_rec_ant, v_rec_7d, v_vendas_periodo, v_vendas_periodo_sem, v_vendas_30d, v_vendas_30d_sem
-    from public.crm_leads l
-   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-     and l.pipeline_id = v_pipeline
-     and l.status = 'won'
-     and l.closed_at >= least(v_desde, v_30_ini)
-     and l.closed_at < p_fim;
-
-  select s.id, s.name, s.position
-    into v_consulta, v_consulta_nome, v_pos
-    from public.crm_stages s
-   where s.organization_id = p_org
-     and s.pipeline_id = v_pipeline
-     and coalesce(s.is_archived, false) = false
-     and lower(btrim(s.name)) = 'consulta agendada'
-   order by s.position
-   limit 1;
-
-  if v_consulta is null then
-    v_entrou := 0;
-    v_entrou_ant := 0;
-    v_entrou_7d := 0;
-    v_consulta_agora := 0;
-  else
-    select count(distinct a.lead_id) filter (where a.created_at >= p_inicio and a.created_at < p_fim),
-           count(distinct a.lead_id) filter (where a.created_at >= v_ant_ini and a.created_at < p_inicio),
-           count(distinct a.lead_id) filter (where a.created_at >= v_7_ini and a.created_at < p_inicio)
-      into v_entrou, v_entrou_ant, v_entrou_7d
-      from public.crm_lead_activities a
-     where a.organization_id = p_org
-       and a.type = 'stage_changed'
-       and a.payload->>'to_stage_id' = v_consulta::text
-       and not exists (
-         select 1 from public.crm_leads li
-          where li.id = a.lead_id
-            and li.organization_id = p_org
-            and public.fn_contato_e_interno(p_org, li.contact_id)
-       )
-       and a.created_at >= v_desde
-       and a.created_at < p_fim;
-
-    select count(*)
-      into v_consulta_agora
-      from public.crm_leads l
-     where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-       and l.pipeline_id = v_pipeline
-       and l.stage_id = v_consulta
-       and l.status = 'open';
-  end if;
-
-  select count(*) filter (where l.created_at >= v_30_ini),
-         count(*) filter (where l.created_at < v_30_ini)
-    into v_c30_leads, v_c30_leads_ant
-    from public.crm_leads l
-   where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-     and l.pipeline_id = v_pipeline
-     and l.source <> 'importacao_planilha'
-     and l.created_at >= v_30_ant
-     and l.created_at < p_fim;
-
-  if v_consulta is null then
-    v_c30_consultas := 0;
-    v_c30_consultas_ant := 0;
-    v_c30_vendas := 0;
-    v_c30_vendas_ant := 0;
-  else
-    with coorte as (
-      select l.id, l.status, l.stage_id, l.created_at
-        from public.crm_leads l
-       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-         and l.pipeline_id = v_pipeline
-         and l.source <> 'importacao_planilha'
-         and l.created_at >= v_30_ant
-         and l.created_at < p_fim
-    ),
-    alcance as (
-      select c.created_at, c.status,
-             (
-               c.stage_id = v_consulta
-               or exists (
-                 select 1 from public.crm_lead_activities a
-                  where a.organization_id = p_org
-                    and a.lead_id = c.id
-                    and a.type = 'stage_changed'
-                    and (
-                      a.payload->>'to_stage_id' = v_consulta::text
-                      or a.payload->>'from_stage_id' = v_consulta::text
-                    )
-                    and not public.fn_contato_e_interno(p_org, (
-                      select li.contact_id from public.crm_leads li
-                       where li.id = c.id and li.organization_id = p_org
-                    ))
-               )
-             ) as chegou
-        from coorte c
-    )
-    select count(*) filter (where created_at >= v_30_ini and chegou),
-           count(*) filter (where created_at >= v_30_ini and status = 'won'),
-           count(*) filter (where created_at < v_30_ini and chegou),
-           count(*) filter (where created_at < v_30_ini and status = 'won')
-      into v_c30_consultas, v_c30_vendas, v_c30_consultas_ant, v_c30_vendas_ant
-      from alcance;
-  end if;
-
-  select count(distinct m.conversation_id) filter (
-           where m.direction = 'inbound' and m.created_at >= p_inicio and m.created_at < p_fim),
-         count(distinct m.conversation_id) filter (
-           where m.direction = 'inbound' and m.created_at >= v_ant_ini and m.created_at < p_inicio),
-         count(distinct m.conversation_id) filter (
-           where m.direction = 'inbound' and m.created_at >= v_7_ini and m.created_at < p_inicio),
-         count(*) filter (
-           where m.direction = 'inbound' and m.created_at >= p_inicio and m.created_at < p_fim),
-         count(*) filter (
-           where m.direction = 'outbound' and m.sent_via = 'external_device'
-             and m.created_at >= p_inicio and m.created_at < p_fim),
-         count(*) filter (
-           where m.direction = 'outbound' and m.sent_via <> 'external_device'
-             and m.created_at >= p_inicio and m.created_at < p_fim)
-    into v_conv, v_conv_ant, v_conv_7d, v_recebidas, v_celular, v_crm
-    from public.messages m
-    join public.conversations c
-      on c.id = m.conversation_id
-     and c.organization_id = m.organization_id
-   where m.organization_id = p_org
-     and coalesce(c.is_group, false) = false
-     and m.created_at >= v_desde
-     and m.created_at < p_fim;
-
-  with primeiro as (
-    select m.conversation_id, min(m.created_at) as t_in
-      from public.messages m
-      join public.conversations c
-        on c.id = m.conversation_id
-       and c.organization_id = m.organization_id
-     where m.organization_id = p_org
-       and m.direction = 'inbound'
-       and coalesce(c.is_group, false) = false
-       and m.created_at >= p_inicio
-       and m.created_at < p_fim
-     group by m.conversation_id
-  ),
-  resposta as (
-    select p.t_in,
-           (select min(o.created_at)
-              from public.messages o
-             where o.organization_id = p_org
-               and o.conversation_id = p.conversation_id
-               and o.direction = 'outbound'
-               and o.created_at > p.t_in) as t_out
-      from primeiro p
-  )
-  select count(*) filter (where t_out is not null),
-         count(*) filter (where t_out is null),
-         (select round((percentile_cont(0.5) within group (
-                  order by extract(epoch from (r.t_out - r.t_in)) / 60))::numeric, 1)
-            from resposta r
-           where r.t_out is not null)
-    into v_respondidas, v_sem_resposta, v_mediana
-    from resposta;
-
-  select coalesce(jsonb_agg(x.obj order by x.position), '[]'::jsonb)
-    into v_funil
-    from (
-      select s.position,
-             jsonb_build_object(
-               'nome', left(s.name, 80),
-               'ganho', s.is_won,
-               'agora', count(l.id) filter (
-                 where l.status = 'open' or (s.is_won and l.status = 'won')),
-               'parados_7d', count(l.id) filter (
-                 where l.status = 'open' and not s.is_won
-                   and coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days'),
-               'parados_30d', count(l.id) filter (
-                 where l.status = 'open' and not s.is_won
-                   and coalesce(l.stage_changed_at, l.created_at) < now() - interval '30 days')
-             ) as obj
-        from public.crm_stages s
-        left join public.crm_leads l
-          on l.stage_id = s.id
-         and l.organization_id = p_org
-         and l.pipeline_id = v_pipeline
-       where s.organization_id = p_org
-         and s.pipeline_id = v_pipeline
-         and coalesce(s.is_archived, false) = false
-         and not s.is_lost
-       group by s.id, s.name, s.position, s.is_won
-    ) x;
-
-  select jsonb_build_object(
-           'nome', left(s.name, 80),
-           'agora', count(l.id) filter (where l.status = 'open'),
-           'parados_7d', count(l.id) filter (
-             where l.status = 'open'
-               and coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days')
-         )
-    into v_gargalo
-    from public.crm_stages s
-    left join public.crm_leads l
-      on l.stage_id = s.id
-     and l.organization_id = p_org
-     and l.pipeline_id = v_pipeline
-     and l.status = 'open'
-   where s.organization_id = p_org
-     and s.pipeline_id = v_pipeline
-     and coalesce(s.is_archived, false) = false
-     and not s.is_won
-     and not s.is_lost
-   group by s.id, s.name
-   order by count(l.id) filter (
-              where coalesce(l.stage_changed_at, l.created_at) < now() - interval '7 days') desc,
-            count(l.id) desc,
-            s.name
-   limit 1;
-
-  select coalesce(jsonb_agg(jsonb_build_object('canal', q.canal, 'leads', q.leads) order by q.leads desc), '[]'::jsonb)
-    into v_canais
-    from (
-      select public.fn_painel_rotulo_canal(
-               l.source,
-               coalesce(l.source_metadata, '{}'::jsonb),
-               coalesce(l.tags, '{}'::text[]),
-               v_nome
-             ) as canal,
-             count(*) as leads
-        from public.crm_leads l
-       where l.organization_id = p_org and not public.fn_contato_e_interno(p_org, l.contact_id)
-         and l.pipeline_id = v_pipeline
-         and l.source <> 'importacao_planilha'
-         and l.created_at >= p_inicio
-         and l.created_at < p_fim
-       group by 1
-       order by 2 desc
-       limit 12
-    ) q;
-
-  select coalesce(jsonb_agg(jsonb_build_object('status', q.status, 'n', q.n) order by q.n desc), '[]'::jsonb)
-    into v_sessoes
-    from (
-      select s.status, count(*) as n
-        from public.channel_sessions s
-       where s.organization_id = p_org
-         and s.archived_at is null
-         and s.provider in ('waha', 'meta_cloud', 'zernio', 'wacalls', 'datafy')
-       group by s.status
-    ) q;
-
-  return jsonb_build_object(
-    'leads', jsonb_build_object(
-      'periodo', v_leads,
-      'anterior', v_leads_ant,
-      'soma_7d', v_leads_7d
-    ),
-    'receita', jsonb_build_object(
-      'periodo_cents', v_rec_periodo,
-      'anterior_cents', v_rec_ant,
-      'soma_7d_cents', v_rec_7d,
-      'vendas_periodo', v_vendas_periodo,
-      'vendas_periodo_sem_valor', v_vendas_periodo_sem,
-      'vendas_30d', v_vendas_30d,
-      'vendas_30d_sem_valor', v_vendas_30d_sem,
-      'mes_cents', coalesce(v_dash->'extra'->'vendas_mes'->'valor_cents', '0'::jsonb),
-      'vendas_mes', coalesce(v_dash->'extra'->'vendas_mes'->'quantidade', '0'::jsonb),
-      'meta_cents', v_dash->'extra'->'meta_mensal_cents'
-    ),
-    'consultas', jsonb_build_object(
-      'entraram', v_entrou,
-      'anterior', v_entrou_ant,
-      'soma_7d', v_entrou_7d,
-      'agora', v_consulta_agora,
-      'etapa', v_consulta_nome
-    ),
-    'conversao_30d', jsonb_build_object(
-      'leads', v_c30_leads,
-      'consultas', v_c30_consultas,
-      'vendas', v_c30_vendas,
-      'leads_anterior', v_c30_leads_ant,
-      'consultas_anterior', v_c30_consultas_ant,
-      'vendas_anterior', v_c30_vendas_ant
-    ),
-    'whatsapp', jsonb_build_object(
-      'conversas', v_conv,
-      'conversas_anterior', v_conv_ant,
-      'conversas_soma_7d', v_conv_7d,
-      'respondidas', v_respondidas,
-      'sem_resposta', v_sem_resposta,
-      'mediana_min', v_mediana,
-      'recebidas', v_recebidas,
-      'enviadas_crm', v_crm,
-      'enviadas_celular', v_celular,
-      'aguardando_agora', coalesce((v_dash->'extra'->'pendencias'->>'sem_resposta')::bigint, 0),
-      'aguardando_24h', coalesce((v_dash->'extra'->'pendencias'->>'sem_resposta_24h')::bigint, 0)
-    ),
-    'funil', v_funil,
-    'gargalo', v_gargalo,
-    'pipeline_aberto', jsonb_build_object(
-      'valor_cents', coalesce(v_dash->'kpis'->'pipeline_aberto_cents', '0'::jsonb),
-      'com_valor', coalesce(v_dash->'kpis'->'abertos_com_valor', '0'::jsonb)
-    ),
-    'canais', v_canais,
-    'alertas', jsonb_build_object(
-      'tarefas_vencidas', coalesce((v_dash->'extra'->'pendencias'->>'tarefas_vencidas')::bigint, 0),
-      'sem_responsavel', coalesce((v_dash->'extra'->'pendencias'->>'sem_responsavel')::bigint, 0),
-      'sessoes', v_sessoes
-    )
-  );
-end;
-$fn$;
-
-
-comment on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) is
-  'Resumo do CEO: agregados do período, sem nome nem telefone. Números internos ficam de fora. Consulta agendada conta a passagem real, não a etapa mais alta.';
-revoke all on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) from public, anon, authenticated;
-grant execute on function public.fn_resumo_ceo(uuid, timestamptz, timestamptz) to service_role;
-
-create or replace function public.fn_contatos_feitos(
-  p_org uuid,
-  p_inicio timestamptz,
-  p_fim timestamptz
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $fn$
-declare
-  v_out jsonb;
-begin
-  if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
-    return jsonb_build_object('erro', 'sem_permissao');
-  end if;
-  if p_inicio is null or p_fim is null or p_fim <= p_inicio then
-    return jsonb_build_object('erro', 'janela_invalida');
-  end if;
-
-  with base as (
-    select m.contact_id,
-           m.channel_session_id,
-           m.sent_via,
-           m.sent_by_user_id
-      from public.messages m
-      join public.conversations c
-        on c.id = m.conversation_id
-       and c.organization_id = m.organization_id
-     where m.organization_id = p_org
-       and m.direction = 'outbound'
-       and (
-         (m.sent_via = 'user' and m.sent_by_user_id is not null)
-         or m.sent_via = 'external_device'
-       )
-       and m.status in ('sent', 'delivered', 'read')
-       and m.type not in ('reaction', 'system')
-       and coalesce(c.is_group, false) = false
-       and coalesce(m.metadata ->> 'source', '') <> 'campaign'
-       and not public.fn_contato_e_interno(p_org, m.contact_id)
-       and m.sent_at >= p_inicio
-       and m.sent_at < p_fim
-  )
-  select jsonb_build_object(
-    'total', (
-      select jsonb_build_object(
-        'mensagens', count(*)::int,
-        'contatos', count(distinct b.contact_id)::int
-      )
-      from base b
-    ),
-    'por_usuario', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'usuario_id', q.usuario_id,
-               'nome', q.nome,
-               'mensagens', q.mensagens,
-               'contatos', q.contatos
-             ) order by q.mensagens desc, q.nome)
-        from (
-          select b.sent_by_user_id as usuario_id,
-                 left(coalesce(nullif(btrim(u.raw_user_meta_data ->> 'full_name'), ''), 'Sem nome'), 80) as nome,
-                 count(*)::int as mensagens,
-                 count(distinct b.contact_id)::int as contatos
-            from base b
-            left join auth.users u on u.id = b.sent_by_user_id
-           where b.sent_via = 'user'
-           group by b.sent_by_user_id, u.raw_user_meta_data
-        ) q
-    ), '[]'::jsonb),
-    'por_numero', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'sessao_id', q.sessao_id,
-               'nome', q.nome,
-               'numero', q.numero,
-               'mensagens', q.mensagens,
-               'contatos', q.contatos
-             ) order by q.mensagens desc, q.nome)
-        from (
-          select b.channel_session_id as sessao_id,
-                 left(coalesce(
-                   nullif(btrim(s.display_name), ''),
-                   nullif(btrim(s.phone_number), ''),
-                   'Número sem nome'
-                 ), 80) as nome,
-                 left(coalesce(s.phone_number, ''), 20) as numero,
-                 count(*)::int as mensagens,
-                 count(distinct b.contact_id)::int as contatos
-            from base b
-            left join public.channel_sessions s
-              on s.id = b.channel_session_id
-             and s.organization_id = p_org
-           group by b.channel_session_id, s.display_name, s.phone_number
-        ) q
-    ), '[]'::jsonb)
-  )
-  into v_out;
-
-  return v_out;
-end;
-$fn$;
-
-
-comment on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) is
-  'Contatos feitos na janela, sem nome de contato e sem número interno da clínica. Só service_role.';
-revoke all on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) from public, anon, authenticated;
-grant execute on function public.fn_contatos_feitos(uuid, timestamptz, timestamptz) to service_role;
-
-notify pgrst, 'reload schema';
-
--- ---- painel e atrito sem varredura (migration 0702) ----
--- manifest: O painel e o atrito deixam de varrer a tabela inteira — índices para o histórico de etapa, a lista de tarefas e a caixa de entrada, e a conta do funil passa a usar esses índices.
--- 0702: statement_timeout (57014) no painel. fn_painel_comercial era invoker
--- e relia activities/messages sob RLS. Agora é definidor com a guarda de
--- gerente, e o atrito recorta a conversa pela janela antes de agregar.
--- Índices novos cobrem o que a tela filtra e ordena e o que o funil junta.
-
-create index if not exists idx_messages_org_direction_sent
-  on public.messages (organization_id, direction, sent_at);
-
-create index if not exists idx_lead_activities_lead_perf_id
-  on public.crm_lead_activities (lead_id, performed_at desc, id desc)
-  where lead_id is not null;
-
-create index if not exists idx_lead_activities_contact_perf_id
-  on public.crm_lead_activities (contact_id, performed_at desc, id desc)
-  where contact_id is not null;
-
-create index if not exists idx_lead_activities_stage_changed_lead
-  on public.crm_lead_activities (organization_id, lead_id, performed_at)
-  where type = 'stage_changed';
-
-create index if not exists idx_crm_tasks_org_status_due
-  on public.crm_tasks (organization_id, status, due_date);
-
-create index if not exists idx_crm_tasks_org_lead
-  on public.crm_tasks (organization_id, lead_id)
-  where lead_id is not null;
-
-create index if not exists idx_conversations_org_status_recent
-  on public.conversations (organization_id, status, last_message_at desc nulls last);
-
-create index if not exists idx_conversations_org_contact_recent
-  on public.conversations (organization_id, contact_id, last_message_at desc nulls last)
-  where contact_id is not null;
-
-create or replace function public.fn_painel_comercial(
-  p_org uuid,
-  p_inicio timestamptz,
-  p_fim timestamptz
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $fn$
-declare
-  v_funil jsonb;
-  v_equipe jsonb;
-begin
-  -- Definidor para o plano usar o índice. Invoker pagava a RLS linha a linha
-  -- (medido: dezenas de segundos) e estourava statement_timeout. A guarda é a
-  -- da rota do painel: gerente da organização, admin de plataforma, ou o cron.
-  if p_org is null
-     or not (
-       coalesce(auth.role(), '') = 'service_role'
-       or public.fn_is_platform_admin()
-       or (p_org in (select public.fn_user_org_ids()) and public.fn_role_at_least(p_org, 'manager'))
-     )
-  then
-    return jsonb_build_object('erro', 'sem_permissao');
-  end if;
-
-  if p_org is null
-     or p_inicio is null
-     or p_fim is null
-     or p_inicio >= p_fim
-     or (p_fim - p_inicio) > interval '32 days'
-  then
-    return jsonb_build_object('erro', 'janela_invalida');
-  end if;
-
-  with entradas as (
-    select lower(btrim(s.name)) as nome
-    from public.crm_lead_activities a
-    join public.crm_stages s
-      on s.organization_id = a.organization_id
-     and s.id = (
-       case
-         when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-         then (a.payload->>'to_stage_id')::uuid
-         else null
-       end
-     )
-    where a.organization_id = p_org
-      and a.type = 'stage_changed'
-      and a.performed_at >= p_inicio
-      and a.performed_at < p_fim
-      and not exists (
-        select 1 from public.crm_leads lx
-         where lx.id = a.lead_id
-           and lx.organization_id = p_org
-           and public.fn_contato_e_interno(p_org, lx.contact_id)
-      )
-  ),
-  totais as (
-    select
-      (select count(*)::int from public.crm_leads l
-        where l.organization_id = p_org
-          and not public.fn_contato_e_interno(p_org, l.contact_id)
-          and l.created_at >= p_inicio
-          and l.created_at < p_fim) as lead_novo,
-      (select count(*)::int from entradas where nome = 'em atendimento') as em_atendimento,
-      (select count(*)::int from entradas where nome = 'consulta agendada') as consulta_agendada,
-      (select count(*)::int from entradas where nome = 'consulta realizada') as consulta_realizada,
-      (select count(*)::int from public.crm_leads l
-        where l.organization_id = p_org
-          and not public.fn_contato_e_interno(p_org, l.contact_id)
-          and l.status = 'won'
-          and l.closed_at >= p_inicio
-          and l.closed_at < p_fim) as ganho
-  )
-  select jsonb_build_object(
-    'etapas', jsonb_build_array(
-      jsonb_build_object('id', 'lead_novo', 'total', lead_novo),
-      jsonb_build_object('id', 'em_atendimento', 'total', em_atendimento),
-      jsonb_build_object('id', 'consulta_agendada', 'total', consulta_agendada),
-      jsonb_build_object('id', 'consulta_realizada', 'total', consulta_realizada),
-      jsonb_build_object('id', 'ganho', 'total', ganho)
-    ),
-    'conversoes', jsonb_build_array(
-      jsonb_build_object(
-        'de', 'lead_novo',
-        'para', 'em_atendimento',
-        'taxa', case when lead_novo > 0 then round(em_atendimento::numeric / lead_novo, 4) else null end
-      ),
-      jsonb_build_object(
-        'de', 'em_atendimento',
-        'para', 'consulta_agendada',
-        'taxa', case when em_atendimento > 0 then round(consulta_agendada::numeric / em_atendimento, 4) else null end
-      ),
-      jsonb_build_object(
-        'de', 'consulta_agendada',
-        'para', 'consulta_realizada',
-        'taxa', case when consulta_agendada > 0 then round(consulta_realizada::numeric / consulta_agendada, 4) else null end
-      ),
-      jsonb_build_object(
-        'de', 'consulta_realizada',
-        'para', 'ganho',
-        'taxa', case when consulta_realizada > 0 then round(ganho::numeric / consulta_realizada, 4) else null end
-      )
-    )
-  ) into v_funil
-  from totais;
-
-  with dias as (
-    select gs::date as dia
-    from generate_series(
-      (p_inicio at time zone 'America/Sao_Paulo')::date,
-      ((p_fim - interval '1 microsecond') at time zone 'America/Sao_Paulo')::date,
-      interval '1 day'
-    ) as gs
-  ),
-  leads_novos as (
-    select l.owner_user_id, (l.created_at at time zone 'America/Sao_Paulo')::date as dia
-    from public.crm_leads l
-    where l.organization_id = p_org
-          and not public.fn_contato_e_interno(p_org, l.contact_id)
-      and l.created_at >= p_inicio
-      and l.created_at < p_fim
-  ),
-  entradas as (
-    select lower(btrim(s.name)) as nome, l.owner_user_id
-    from public.crm_lead_activities a
-    join public.crm_leads l
-      on l.organization_id = a.organization_id
-     and l.id = a.lead_id
-    join public.crm_stages s
-      on s.organization_id = a.organization_id
-     and s.id = (
-       case
-         when coalesce(a.payload->>'to_stage_id', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-         then (a.payload->>'to_stage_id')::uuid
-         else null
-       end
-     )
-    where a.organization_id = p_org
-      and a.type = 'stage_changed'
-      and a.performed_at >= p_inicio
-      and a.performed_at < p_fim
-      and not exists (
-        select 1 from public.crm_leads lx
-         where lx.id = a.lead_id
-           and lx.organization_id = p_org
-           and public.fn_contato_e_interno(p_org, lx.contact_id)
-      )
-  ),
-  ganhos as (
-    select l.owner_user_id, l.currency as moeda, l.value_cents
-    from public.crm_leads l
-    where l.organization_id = p_org
-          and not public.fn_contato_e_interno(p_org, l.contact_id)
-      and l.status = 'won'
-      and l.closed_at >= p_inicio
-      and l.closed_at < p_fim
-  ),
-  msgs as (
-    select m.sent_by_user_id as user_id
-    from public.messages m
-    where m.organization_id = p_org
-      and m.direction = 'outbound'
-      and m.sent_by_user_id is not null
-      and m.status in ('sent', 'delivered', 'read')
-      and m.sent_at >= p_inicio
-      and m.sent_at < p_fim
-  ),
-  responsaveis_conversa as (
-    select distinct c.assigned_to_user_id as user_id
-    from public.messages m
-    join public.conversations c
-      on c.organization_id = m.organization_id
-     and c.id = m.conversation_id
-    where m.organization_id = p_org
-      and m.direction = 'inbound'
-      and m.sent_at >= p_inicio
-      and m.sent_at < p_fim
-      and c.assigned_to_user_id is not null
-  ),
-  inbounds as (
-    select m.conversation_id, min(m.sent_at) as primeiro
-    from public.messages m
-    where m.organization_id = p_org
-      and m.direction = 'inbound'
-      and m.sent_at >= p_inicio
-      and m.sent_at < p_fim
-    group by m.conversation_id
-  ),
-  novas as (
-    select i.conversation_id, i.primeiro
-    from inbounds i
-    where not exists (
-      select 1
-      from public.messages anterior
-      where anterior.organization_id = p_org
-        and anterior.conversation_id = i.conversation_id
-        and anterior.direction = 'inbound'
-        and anterior.sent_at < p_inicio
-    )
-  ),
-  primeira_humana as (
-    select n.primeiro, o.sent_by_user_id as quem, o.sent_at as saida
-    from novas n
-    join lateral (
-      select o.sent_by_user_id, o.sent_at
-      from public.messages o
-      where o.organization_id = p_org
-        and o.conversation_id = n.conversation_id
-        and o.direction = 'outbound'
-        and o.status in ('sent', 'delivered', 'read')
-        and o.sent_by_user_id is not null
-        and o.sent_at >= n.primeiro
-        and o.sent_at < p_fim
-      order by o.sent_at
-      limit 1
-    ) o on true
-  ),
-  agentes as (
-    select uo.user_id
-    from public.user_organizations uo
-    where uo.organization_id = p_org
-      and uo.role = 'agent'
-      and uo.accepted_at is not null
-      and uo.revoked_at is null
-  ),
-  pessoas as (
-    select user_id from agentes
-    union
-    select owner_user_id from leads_novos where owner_user_id is not null
-    union
-    select owner_user_id from ganhos where owner_user_id is not null
-    union
-    select owner_user_id from entradas
-      where owner_user_id is not null
-        and nome in ('em atendimento', 'consulta agendada', 'consulta realizada')
-    union
-    select user_id from msgs
-    union
-    select user_id from responsaveis_conversa
-  ),
-  metricas as (
-    select
-      p.user_id,
-      (
-        select uo.role
-        from public.user_organizations uo
-        where uo.organization_id = p_org
-          and uo.user_id = p.user_id
-          and uo.accepted_at is not null
-          and uo.revoked_at is null
-        limit 1
-      ) as papel,
-      coalesce(ln.leads_recebidos, 0) as leads_recebidos,
-      coalesce(ms.mensagens_enviadas, 0) as mensagens_enviadas,
-      rp.p50_segundos,
-      coalesce(rp.amostra_resposta, 0) as amostra_resposta,
-      coalesce(ag.agendamentos, 0) as agendamentos,
-      coalesce(cr.consultas_realizadas, 0) as consultas_realizadas,
-      coalesce(gv.vendas, 0) as vendas
-    from pessoas p
-    left join (
-      select owner_user_id, count(*)::int as leads_recebidos
-      from leads_novos
-      where owner_user_id is not null
-      group by owner_user_id
-    ) ln on ln.owner_user_id = p.user_id
-    left join (
-      select user_id, count(*)::int as mensagens_enviadas
-      from msgs
-      group by user_id
-    ) ms on ms.user_id = p.user_id
-    left join (
-      select quem as user_id,
-             count(*)::int as amostra_resposta,
-             round((percentile_cont(0.5) within group (
-               order by extract(epoch from (saida - primeiro))
-             ))::numeric, 1) as p50_segundos
-      from primeira_humana
-      group by quem
-    ) rp on rp.user_id = p.user_id
-    left join (
-      select owner_user_id, count(*)::int as agendamentos
-      from entradas
-      where nome = 'consulta agendada' and owner_user_id is not null
-      group by owner_user_id
-    ) ag on ag.owner_user_id = p.user_id
-    left join (
-      select owner_user_id, count(*)::int as consultas_realizadas
-      from entradas
-      where nome = 'consulta realizada' and owner_user_id is not null
-      group by owner_user_id
-    ) cr on cr.owner_user_id = p.user_id
-    left join (
-      select owner_user_id, count(*)::int as vendas
-      from ganhos
-      where owner_user_id is not null
-      group by owner_user_id
-    ) gv on gv.owner_user_id = p.user_id
-  ),
-  ordenadas as (
-    select m.*, row_number() over (order by m.leads_recebidos desc, m.user_id) as pos
-    from metricas m
-  )
-  select jsonb_build_object(
-    'truncada', (select count(*) > 40 from pessoas),
-    'pessoas', coalesce((
-      select jsonb_agg(
-        jsonb_build_object(
-          'user_id', o.user_id,
-          'papel', o.papel,
-          'leads_recebidos', o.leads_recebidos,
-          'por_dia', (
-            select coalesce(jsonb_agg(
-              jsonb_build_object(
-                'dia', to_char(d.dia, 'YYYY-MM-DD'),
-                'total', coalesce(n.total, 0)
-              )
-              order by d.dia
-            ), '[]'::jsonb)
-            from dias d
-            left join (
-              select ln.dia, count(*)::int as total
-              from leads_novos ln
-              where ln.owner_user_id = o.user_id
-              group by ln.dia
-            ) n on n.dia = d.dia
-          ),
-          'mensagens_enviadas', o.mensagens_enviadas,
-          'p50_segundos', o.p50_segundos,
-          'amostra_resposta', o.amostra_resposta,
-          'agendamentos', o.agendamentos,
-          'consultas_realizadas', o.consultas_realizadas,
-          'vendas', o.vendas,
-          'valor_por_moeda', (
-            select coalesce(jsonb_agg(jsonb_build_object(
-              'moeda', g.moeda,
-              'quantidade', g.quantidade,
-              'valor_cents', g.valor_cents
-            ) order by g.moeda nulls last), '[]'::jsonb)
-            from (
-              select ga.moeda,
-                     count(*)::int as quantidade,
-                     coalesce(sum(ga.value_cents), 0)::bigint as valor_cents
-              from ganhos ga
-              where ga.owner_user_id = o.user_id
-              group by ga.moeda
-            ) g
-          ),
-          'conversao', case
-            when o.leads_recebidos > 0 then round(o.vendas::numeric / o.leads_recebidos, 4)
-            else null
-          end
-        )
-        order by o.leads_recebidos desc, o.user_id
-      )
-      from ordenadas o
-      where o.pos <= 40
-    ), '[]'::jsonb),
-    'sem_responsavel', jsonb_build_object(
-      'leads_recebidos', (select count(*)::int from leads_novos where owner_user_id is null),
-      'agendamentos', (
-        select count(*)::int from entradas
-        where nome = 'consulta agendada' and owner_user_id is null
-      ),
-      'consultas_realizadas', (
-        select count(*)::int from entradas
-        where nome = 'consulta realizada' and owner_user_id is null
-      ),
-      'vendas', (select count(*)::int from ganhos where owner_user_id is null),
-      'valor_por_moeda', coalesce((
-        select jsonb_agg(jsonb_build_object(
-          'moeda', g.moeda,
-          'quantidade', g.quantidade,
-          'valor_cents', g.valor_cents
-        ) order by g.moeda nulls last)
-        from (
-          select ga.moeda,
-                 count(*)::int as quantidade,
-                 coalesce(sum(ga.value_cents), 0)::bigint as valor_cents
-          from ganhos ga
-          where ga.owner_user_id is null
-          group by ga.moeda
-        ) g
-      ), '[]'::jsonb)
-    )
-  ) into v_equipe;
-
-  return jsonb_build_object('funil', v_funil, 'equipe', v_equipe);
-end;
-$fn$;
-
-
-revoke all on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) from public, anon;
-grant execute on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) to authenticated, service_role;
-
-comment on function public.fn_painel_comercial(uuid, timestamptz, timestamptz) is
-  'Funil do período e comparativo de quem vende. Security definer com guarda de gerente: o índice vale e a RLS não é relida linha a linha. Número interno fica de fora. Não devolve nome, só user_id.';
-
-create or replace function public.fn_atrito_metrics(
-  p_org uuid,
-  p_from timestamptz,
-  p_to timestamptz,
-  p_abandono_horas int default 72,
-  p_repeticao_min float8 default 0.7,
-  p_espera_horas int default 4
-) returns jsonb
-language sql stable
-set search_path = public
-as $$
-  with
-  -- DENOMINADOR DEFINITIVO: demandas encerradas na janela. Não mais os casos.
-  demandas_j as (
-    select d.id, d.agent_case_id, d.aberta_em, d.fechada_em, d.desfecho
-      from public.demandas d
-     where d.organization_id = p_org
-       and d.fechada_em is not null
-       and d.fechada_em >= p_from
-       and d.fechada_em <  p_to
-  ),
-  -- Turnos: mensagens de TODAS as conversas da demanda (N:N), dentro da vida
-  -- dela. Uma demanda que atravessou dois canais soma os dois.
-  turnos as (
-    select d.id,
-           (select count(*)
-              from public.demanda_conversas dc
-              join public.messages m
-                on m.conversation_id = dc.conversation_id
-               and m.organization_id = p_org
-               and m.sent_at >= d.aberta_em
-               and m.sent_at <  d.fechada_em
-             where dc.demanda_id = d.id) as n
-      from demandas_j d
-  ),
-  -- Insistência: só existe onde houve caso. O payload declara o denominador
-  -- próprio (`demandas_com_caso`) para o número não ser lido como se fosse
-  -- sobre o total.
-  insistencia as (
-    select avg(c.followup_attempts)::float8 as media,
-           max(c.followup_attempts)         as maximo,
-           count(*)                         as base
-      from demandas_j d
-      join public.agent_cases c on c.id = d.agent_case_id
-  ),
-  humano as (
-    select e.case_id, count(*) as intervencoes, min(e.created_at) as primeiro_toque
-      from public.agent_case_events e
-      join demandas_j d on d.agent_case_id = e.case_id
-     where e.organization_id = p_org and e.actor_kind = 'human'
-     group by e.case_id
-  ),
-  espera_fila as (
-    select extract(epoch from (h.primeiro_toque - d.aberta_em)) as segundos
-      from demandas_j d join humano h on h.case_id = d.agent_case_id
-     where h.primeiro_toque > d.aberta_em
-  ),
-  retrabalho as (
-    select count(distinct e.case_id) as n
-      from public.agent_case_events e
-      join demandas_j d on d.agent_case_id = e.case_id
-     where e.organization_id = p_org
-       and (e.kind = 'escalated' or e.human_action = 'escalate')
-  ),
-  abandono as (
-    select
-      count(*) filter (
-        where cv.last_outbound_at >= p_from and cv.last_outbound_at < p_to
-          and (cv.last_inbound_at is null or cv.last_outbound_at > cv.last_inbound_at)
-          and cv.last_outbound_at < now() - make_interval(hours => p_abandono_horas)
-          and cv.status not in ('resolved', 'closed')
-      ) as abandonadas,
-      count(*) filter (
-        where cv.last_outbound_at >= p_from and cv.last_outbound_at < p_to
-      ) as com_fala_nossa
-      from public.conversations cv
-     where cv.organization_id = p_org
-       and cv.last_outbound_at >= p_from
-       and cv.last_outbound_at < p_to
-  ),
-  -- INVARIANTE 4, agora VERIFICÁVEL: demanda aberta sem próximo passo é o
-  -- vazamento que a doutrina proíbe. Antes da 0119 isto não era enumerável.
-  sem_proximo_passo as (
-    select count(*) as n
-      from public.demandas d
-     where d.organization_id = p_org
-       and d.fechada_em is null
-       and d.proximo_passo is null
-  ),
-  demandas_abertas as (
-    select count(*) as n from public.demandas d
-     where d.organization_id = p_org and d.fechada_em is null
-  ),
-  inbounds as (
-    select m.conversation_id, m.sent_at, m.body,
-           lag(m.body)    over (partition by m.conversation_id order by m.sent_at) as body_anterior,
-           lag(m.sent_at) over (partition by m.conversation_id order by m.sent_at) as sent_at_anterior
-      from public.messages m
-     where m.organization_id = p_org and m.direction = 'inbound' and m.body is not null
-       and m.sent_at >= p_from and m.sent_at < p_to
-  ),
-  repeticao as (
-    select
-      count(*) filter (
-        where i.body_anterior is not null
-          and exists (select 1 from public.messages o
-                       where o.organization_id = p_org and o.conversation_id = i.conversation_id
-                         and o.direction = 'outbound'
-                         and o.sent_at > i.sent_at_anterior and o.sent_at < i.sent_at)
-          and public.fn_atrito_jaccard(i.body, i.body_anterior) >= p_repeticao_min
-      ) as repetidas,
-      count(*) filter (
-        where i.body_anterior is not null
-          and exists (select 1 from public.messages o
-                       where o.organization_id = p_org and o.conversation_id = i.conversation_id
-                         and o.direction = 'outbound'
-                         and o.sent_at > i.sent_at_anterior and o.sent_at < i.sent_at)
-      ) as com_resposta_no_meio
-      from inbounds i
-  ),
-  espera_calada as (
-    select count(*) filter (where prox.espera_s > p_espera_horas * 3600) as caladas,
-           count(*) as com_resposta,
-           percentile_cont(0.9) within group (order by prox.espera_s) as p90_s
-      from (
-        select extract(epoch from (
-                 (select min(o.sent_at) from public.messages o
-                   where o.organization_id = p_org and o.conversation_id = m.conversation_id
-                     and o.direction = 'outbound' and o.sent_at > m.sent_at) - m.sent_at)) as espera_s
-          from public.messages m
-         where m.organization_id = p_org and m.direction = 'inbound'
-           and m.sent_at >= p_from and m.sent_at < p_to
-      ) prox
-     where prox.espera_s is not null
-  ),
-  envios as (
-    select count(*) filter (where m.sent_via = 'ai')              as por_ia,
-           count(*) filter (where m.sent_via = 'automation')      as por_automacao,
-           count(*) filter (where m.sent_via = 'system')          as por_integracao,
-           count(*) filter (where m.sent_via = 'user')            as por_humano_no_sistema,
-           count(*) filter (where m.sent_via = 'external_device') as por_humano_fora
-      from public.messages m
-     where m.organization_id = p_org and m.direction = 'outbound'
-       and m.sent_at >= p_from and m.sent_at < p_to
-  ),
-  vetos as (
-    select count(*) filter (where t.vetoed_gate is not null) as vetados,
-           count(distinct t.job_id) as execucoes
-      from public.before_send_traces t
-     where t.organization_id = p_org and t.created_at >= p_from and t.created_at < p_to
-  ),
-  descadastros as (
-    select count(*) as n from public.contacts c
-     where c.organization_id = p_org and c.blocked_at is not null
-       and c.blocked_at >= p_from and c.blocked_at < p_to
-  ),
-  pedidos_humano as (
-    select count(*) as n from public.crm_lead_activities a
-     where a.organization_id = p_org and a.type = 'handoff_triggered'
-       and a.performed_at >= p_from and a.performed_at < p_to
-  ),
-  -- ─── O LAÇO DE RETORNO DA PASSAGEM (migration 0294) ──────────────────────
-  -- A pergunta que mede se o briefing serviu para alguma coisa: DEPOIS de a IA
-  -- passar a conversa, o cliente precisou repetir o que já tinha dito? Se o
-  -- contexto chegou a quem assumiu, a repetição cai; se não chegou, ela não
-  -- muda — e a feature é decoração.
-  --
-  -- A RÉGUA, escrita para o número não envelhecer:
-  --   · limiar         = `p_repeticao_min` (0.7), o MESMO do índice de
-  --                      repergunta — dois limiares para o mesmo fenômeno
-  --                      fariam dois números incomparáveis na mesma tela;
-  --   · janela         = 24 h depois da passagem. Mais que isso já é outra
-  --                      conversa; menos deixaria de fora o atendente que
-  --                      assumiu no dia seguinte;
-  --   · denominador    = passagens em que o cliente VOLTOU A FALAR. Sem fala
-  --                      nova não há repetição a medir, e contá-las como "não
-  --                      repetiu" inflaria o número para o lado bonito. É a
-  --                      mesma regra de `lib/metrics/atrito.ts`: ausência de
-  --                      dado é `null`, nunca `0` — e é a razão de as DUAS
-  --                      chaves saírem daqui (numerador e denominador), em vez
-  --                      de uma razão já calculada.
-  repeticao_pos_passagem as (
-    select count(*) filter (where r.repetiu) as repetidas,
-           count(*)                          as medidas
-      from (
-        select p.id,
-               exists (
-                 select 1
-                   from public.messages depois
-                   join public.messages antes
-                     on antes.organization_id = depois.organization_id
-                    and antes.conversation_id = depois.conversation_id
-                    and antes.direction = 'inbound'
-                    and antes.body is not null
-                    and antes.sent_at < p.criado_em
-                  where depois.organization_id = p.organization_id
-                    and depois.conversation_id = p.conversation_id
-                    and depois.direction = 'inbound'
-                    and depois.body is not null
-                    and depois.sent_at > p.criado_em
-                    and depois.sent_at < p.criado_em + interval '24 hours'
-                    and public.fn_atrito_jaccard(depois.body, antes.body) >= p_repeticao_min
-               ) as repetiu
-          from public.passagens_de_atendimento p
-         where p.organization_id = p_org
-           and p.criado_em >= p_from and p.criado_em < p_to
-           and exists (
-             select 1 from public.messages m
-              where m.organization_id = p.organization_id
-                and m.conversation_id = p.conversation_id
-                and m.direction = 'inbound'
-                and m.body is not null
-                and m.sent_at > p.criado_em
-                and m.sent_at < p.criado_em + interval '24 hours'
-           )
-      ) r
-  ),
-  eficiencia as (
-    select count(*) filter (where status = 'won')  as ganhos,
-           count(*) filter (
-             where status = 'lost'
-               -- A transferência entre funis não é perda comercial (migration 0266).
-               and coalesce(lost_reason, '') <> 'moved_to_another_pipeline'
-           ) as perdidos
-      from public.crm_leads
-     where organization_id = p_org and status in ('won', 'lost')
-       and closed_at >= p_from and closed_at < p_to
-  )
-  select jsonb_build_object(
-    'escopo', jsonb_build_object(
-      'demandas',            (select count(*) from demandas_j),
-      'demandas_com_caso',   (select base from insistencia),
-      'demandas_abertas',    (select n from demandas_abertas),
-      'de', p_from, 'ate', p_to,
-      'abandono_horas', p_abandono_horas,
-      'repeticao_min',  p_repeticao_min,
-      'espera_horas',   p_espera_horas,
-      -- Marca a régua do denominador: quem comparar dois períodos precisa saber
-      -- se foram medidos sobre casos ou sobre demandas.
-      'denominador', 'demandas'
-    ),
-    'cliente', jsonb_build_object(
-      'turnos_p50',        (select percentile_cont(0.5) within group (order by n) from turnos),
-      'turnos_p90',        (select percentile_cont(0.9) within group (order by n) from turnos),
-      'insistencia_media', (select media  from insistencia),
-      'insistencia_max',   (select maximo from insistencia),
-      'pedidos_de_humano', (select n from pedidos_humano),
-      'descadastros',      (select n from descadastros),
-      'abandonos',         (select abandonadas   from abandono),
-      'conversas_com_fala_nossa', (select com_fala_nossa from abandono),
-      'reperguntas',              (select repetidas            from repeticao),
-      'perguntas_com_resposta',   (select com_resposta_no_meio from repeticao),
-      'esperas_caladas',          (select caladas      from espera_calada),
-      'esperas_medidas',          (select com_resposta from espera_calada),
-      'espera_resposta_p90_s',    (select p90_s        from espera_calada),
-      -- As duas chaves do laço da passagem (0294). Numerador e denominador
-      -- SEPARADOS de propósito: a razão é calculada na borda, que é onde
-      -- mora a regra de devolver `null` quando o denominador é zero.
-      'repeticao_pos_passagem',   (select repetidas from repeticao_pos_passagem),
-      'passagens_medidas',        (select medidas   from repeticao_pos_passagem)
-    ),
-    'empresa', jsonb_build_object(
-      'intervencoes_por_demanda', (select avg(coalesce(h.intervencoes, 0))::float8
-                                     from demandas_j d left join humano h on h.case_id = d.agent_case_id),
-      'espera_humana_p50_s',      (select percentile_cont(0.5) within group (order by segundos) from espera_fila),
-      'espera_humana_p90_s',      (select percentile_cont(0.9) within group (order by segundos) from espera_fila),
-      'retrabalho',               (select n from retrabalho),
-      'vetos',                    (select vetados  from vetos),
-      'execucoes_medidas',        (select execucoes from vetos),
-      'envios_por_ia',            (select por_ia                from envios),
-      'envios_por_automacao',     (select por_automacao         from envios),
-      'envios_por_integracao',    (select por_integracao        from envios),
-      'envios_humano_no_sistema', (select por_humano_no_sistema from envios),
-      'envios_humano_fora',       (select por_humano_fora       from envios),
-      -- O invariante 4 vira NÚMERO na tela: demanda aberta sem próximo passo é
-      -- vazamento, e vazamento invisível é o que a doutrina inteira combate.
-      'demandas_sem_proximo_passo', (select n from sem_proximo_passo)
-    ),
-    'eficiencia', jsonb_build_object(
-      'ganhos',   (select ganhos   from eficiencia),
-      'perdidos', (select perdidos from eficiencia)
-    )
-  );
-$$;
-
-
-revoke all on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int) from public, anon;
-grant execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int) to authenticated, service_role;
-
-notify pgrst, 'reload schema';

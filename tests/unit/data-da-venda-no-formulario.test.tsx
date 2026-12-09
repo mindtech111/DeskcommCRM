@@ -32,7 +32,7 @@ const GANHO = {
   id: "l-1",
   title: "Pacote Lisboa",
   description: null,
-  value_cents: null,
+  value_cents: 15000,
   currency: "BRL",
   tags: [],
   expected_close_date: null,

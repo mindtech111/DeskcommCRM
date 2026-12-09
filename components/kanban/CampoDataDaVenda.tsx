@@ -119,7 +119,7 @@ export function DataDaVendaDialog({
         </DialogHeader>
         {pedeValor ? (
           <div className="space-y-1">
-            <label htmlFor="valor-ganho-card" className="text-sm font-medium">
+            <label htmlFor="valor-ganho-card" className="block text-sm font-medium">
               {t("Valor da venda")}
             </label>
             <input

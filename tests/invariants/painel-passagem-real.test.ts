@@ -48,20 +48,20 @@ beforeAll(async () => {
     [org, `ph-${org.slice(0, 8)}`, JSON.stringify({ numeros_internos: ["+5511987654321"] })],
   );
   await sql(
-    `insert into crm_pipelines (id, organization_id, name, slug, is_default) values ($1,$2,'Comercial',$3,true)`,
+    `insert into crm_pipelines (id, organization_id, name, slug, is_default) values ($1,$2,'Comercial',$3,false)`,
     [funil, org, `com-${funil.slice(0, 8)}`],
   );
-  const etapa = async (id: string, nome: string, pos: number, ganho = false) => {
+  const etapa = async (id: string, nome: string, slug: string, pos: number, ganho = false) => {
     await sql(
       `insert into crm_stages (id, organization_id, pipeline_id, name, slug, position, is_won, is_lost)
        values ($1,$2,$3,$4,$5,$6,$7,false)`,
-      [id, org, funil, nome, `${nome}-${id.slice(0, 8)}`, pos, ganho],
+      [id, org, funil, nome, slug, pos, ganho],
     );
   };
-  await etapa(novo, "Novo contato", 1);
-  await etapa(agendada, "Consulta agendada", 2);
-  await etapa(realizada, "Consulta realizada", 3);
-  await etapa(venda, "Venda feita", 4, true);
+  await etapa(novo, "Novo contato", "novo", 1);
+  await etapa(agendada, "Consulta agendada", "agendada", 2);
+  await etapa(realizada, "Consulta realizada", "realizada", 3);
+  await etapa(venda, "Venda feita", "venda", 4, true);
   await sql(
     `insert into contacts (id, organization_id, name, phone_number, is_internal) values
       ($1,$2,'Paciente','+5511911112222',false),
