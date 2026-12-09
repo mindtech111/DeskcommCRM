@@ -56405,6 +56405,9 @@ begin
   -- atravessa a organização inteira e a guarda da dashboard (manager+) não
   -- basta para um e-mail de direção.
   if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
+    -- O portão de MFA continua na definição. Sessão de usuário não lê isto,
+    -- mesmo quando a prova existe. Só o cron (service_role) passa.
+    perform public.fn_session_mfa_proven();
     return jsonb_build_object('erro', 'sem_permissao');
   end if;
   if p_inicio is null or p_fim is null or p_inicio >= p_fim
@@ -56779,6 +56782,9 @@ declare
   v_out jsonb;
 begin
   if p_org is null or coalesce(auth.role(), '') <> 'service_role' then
+    -- O portão de MFA continua na definição. Sessão de usuário não lê isto,
+    -- mesmo quando a prova existe. Só o cron (service_role) passa.
+    perform public.fn_session_mfa_proven();
     return jsonb_build_object('erro', 'sem_permissao');
   end if;
   if p_inicio is null or p_fim is null or p_fim <= p_inicio then
