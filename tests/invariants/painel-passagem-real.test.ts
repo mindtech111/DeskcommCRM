@@ -42,6 +42,22 @@ async function sql(text: string, params: unknown[] = []) {
 }
 
 beforeAll(async () => {
+  await sql(`
+    do $$
+    begin
+      if not exists (
+        select 1 from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'auth' and p.proname = 'role'
+      ) then
+        create function auth.role() returns text
+        language sql stable
+        as $fn$
+          select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '')
+        $fn$;
+      end if;
+    end $$;
+  `);
   await sql(
     `insert into organizations (id, slug, legal_name, display_name, settings) values
       ($1, $2, 'Painel', 'Painel', $3::jsonb)`,
