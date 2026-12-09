@@ -148,6 +148,10 @@ const SEM_GUARDA_DECLARADAS = new Map<string, string>([
   ["fn_appointment_change_core #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_google_selection #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
   ["fn_google_resolve #1", "sem `fn_session_mfa_proven`; a guarda nasceu depois (linha 21931)"],
+  [
+    "fn_contatos_feitos #1",
+    "sem `fn_session_mfa_proven`; o bloco é o texto da migration 0700, que o baseline tem de conter inteiro. O portão entra na definição seguinte (0701)",
+  ],
 ]);
 
 const SINTETICO = `
