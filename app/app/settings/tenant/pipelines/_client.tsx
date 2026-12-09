@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { updatePipelineConfig } from "@/app/actions/settings/updatePipelineConfig";
 import type { PipelineConfigPatch } from "@/lib/schemas/settings";
+import { garantirTipoDeCompra } from "@/lib/contacts/compras";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { janelaPosVendaDias } from "@/lib/leads/janela-pos-venda";
 import { modoDeReabertura } from "@/lib/leads/reabertura";
@@ -852,19 +853,31 @@ function PipelineEditor({
           </div>
         ))}
         {fields.length < 50 && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              setFields([
-                ...fields,
-                { key: `campo_${fields.length + 1}`, label: t("Novo campo"), type: "text" },
-              ])
-            }
-          >
-            <Plus size={14} aria-hidden className="mr-1" /> {t("Adicionar campo")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setFields([
+                  ...fields,
+                  { key: `campo_${fields.length + 1}`, label: t("Novo campo"), type: "text" },
+                ])
+              }
+            >
+              <Plus size={14} aria-hidden className="mr-1" /> {t("Adicionar campo")}
+            </Button>
+            {garantirTipoDeCompra(fields).length > fields.length && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setFields(garantirTipoDeCompra(fields))}
+              >
+                {t("Adicionar tipo de compra")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
