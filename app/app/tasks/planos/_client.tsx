@@ -40,7 +40,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { randomId } from "@/lib/random-id";
 import { ArrowBendUpLeft } from "@/lib/ui/icons";
-import { ETAPA_PADRAO_DO_CICLO } from "@/lib/leads/encerrar-ciclo";
+import { ETAPA_PADRAO_DO_CICLO } from "@/lib/leads/etapa-do-ciclo";
 import type { PassoDePlano, PlanoDeTarefas } from "@/lib/tarefas/plano";
 import { PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
 

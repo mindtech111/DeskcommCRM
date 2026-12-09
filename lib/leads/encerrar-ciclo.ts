@@ -20,9 +20,14 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
+import {
+  ETAPA_PADRAO_DO_CICLO,
+  etapaDoCicloPersonalizada,
+  nomeDaEtapaDoCiclo,
+} from "@/lib/leads/etapa-do-ciclo";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
-export const ETAPA_PADRAO_DO_CICLO = "Follow-up de eventos";
+export { ETAPA_PADRAO_DO_CICLO, etapaDoCicloPersonalizada, nomeDaEtapaDoCiclo };
 
 const ABERTAS = new Set(["pending", "in_progress"]);
 
@@ -36,20 +41,6 @@ export interface EtapaDoCiclo {
 }
 
 export type CodigoDaEtapa = "etapa_ausente" | "etapa_ambigua" | "etapa_terminal";
-
-/** O nome que a organização escolheu, ou o padrão quando o bloco não existe. */
-export function nomeDaEtapaDoCiclo(settings: unknown): string {
-  const raiz =
-    settings && typeof settings === "object" && !Array.isArray(settings)
-      ? (settings as { encerrar_ciclo?: { etapa?: unknown } }).encerrar_ciclo
-      : null;
-  const nome = typeof raiz?.etapa === "string" ? raiz.etapa.trim() : "";
-  return nome || ETAPA_PADRAO_DO_CICLO;
-}
-
-export function etapaDoCicloPersonalizada(settings: unknown): boolean {
-  return nomeDaEtapaDoCiclo(settings) !== ETAPA_PADRAO_DO_CICLO;
-}
 
 /**
  * Uma etapa viva, do funil do negócio, com o nome pedido.

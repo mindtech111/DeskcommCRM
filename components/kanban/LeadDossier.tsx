@@ -4,7 +4,8 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useRef, useState } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
-import { useActiveOrg, usePermission, useUser } from "@/hooks/auth/AuthProvider";
+import { useActiveOrg, useUser } from "@/hooks/auth/AuthProvider";
+import { usePodeMoverNoFunil } from "@/hooks/kanban/usePodeMoverNoFunil";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useLeadTimeline } from "@/hooks/leads/useLeadTimeline";
@@ -71,6 +72,7 @@ export function LeadDossier({
   // esta é a primeira, no padrão já estabelecido do kanban.
   const user = useUser();
   const activeOrg = useActiveOrg();
+  const podeMover = usePodeMoverNoFunil();
   const podeCriarProposta =
     user.is_platform_admin ||
     (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager) ||
@@ -80,7 +82,6 @@ export function LeadDossier({
   const podeEditarTarefas =
     (user.is_platform_admin && !user.support) ||
     (activeOrg ? ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent : false);
-  const podeMover = usePermission("pipeline.move_card");
   const [cicloAberto, setCicloAberto] = useState(false);
   const cicloAbertoNoNegocio = podeMover;
 

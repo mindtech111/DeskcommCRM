@@ -71,9 +71,9 @@ beforeAll(async () => {
   );
   await sql(
     `insert into channel_sessions (id, organization_id, waha_session_name, webhook_secret_encrypted, phone_number, display_name)
-     values ($1,$2,$1::text,'\\x00'::bytea,'+5511999990000','Recepção'),
-            ($3,$2,$3::text,'\\x00'::bytea,'+5511888880000','Financeiro')`,
-    [sessao, org, sessao2],
+     values ($1,$2,$3,'\\x00'::bytea,'+5511999990000','Recepção'),
+            ($4,$2,$5,'\\x00'::bytea,'+5511888880000','Financeiro')`,
+    [sessao, org, sessao, sessao2, sessao2],
   );
   await sql(
     `insert into contacts (id, organization_id, name, phone_number) values

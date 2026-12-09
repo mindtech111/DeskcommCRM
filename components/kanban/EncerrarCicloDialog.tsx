@@ -16,7 +16,7 @@ import {
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
-import { ETAPA_PADRAO_DO_CICLO } from "@/lib/leads/encerrar-ciclo";
+import { ETAPA_PADRAO_DO_CICLO } from "@/lib/leads/etapa-do-ciclo";
 import type { Lead } from "@/lib/types/leads";
 
 interface Props {
