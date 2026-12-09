@@ -19,6 +19,11 @@ const flexibleTimestamp = z
   .min(10)
   .refine((s) => !Number.isNaN(Date.parse(s)), "expected_updated_at deve ser um timestamp válido");
 
+/** POST /api/v1/leads/[id]/encerrar-ciclo — a trava otimista é a do arrasto. */
+export const encerrarCicloSchema = z.object({
+  expected_updated_at: flexibleTimestamp,
+});
+
 /**
  * O dia da venda, `AAAA-MM-DD`. Quem decide se a data cabe na janela (mês
  * atual e o anterior, no fuso da organização) é `lib/leads/data-da-venda.ts` —

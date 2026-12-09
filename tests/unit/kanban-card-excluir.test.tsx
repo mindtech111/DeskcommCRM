@@ -51,6 +51,8 @@ const LEAD = {
   title: "Proposta da ACME",
   owner_user_id: null,
   owner_agent_id: null,
+  status: "open",
+  updated_at: "2026-12-09T12:00:00.000Z",
 } as unknown as Lead;
 
 /**
@@ -222,6 +224,53 @@ describe("menu do card — Excluir", () => {
     await user.click(screen.getByRole("button", { name: "Ações do lead" }));
     await screen.findByRole("menuitem", { name: "Editar" });
     expect(screen.queryByRole("menuitem", { name: "Levar para outro funil" })).toBeNull();
+  });
+
+  it("encerrar o ciclo pede confirmação e só então chama a rota do negócio", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+
+    await user.click(screen.getByRole("button", { name: "Ações do lead" }));
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Encerrar ciclo e mover para Follow-up de eventos",
+      }),
+    );
+
+    expect(await screen.findByRole("heading", { name: "Encerrar ciclo?" })).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Encerrar ciclo" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith("/api/v1/leads/l-1/encerrar-ciclo", {
+      expected_updated_at: "2026-12-09T12:00:00.000Z",
+    });
+  });
+
+  it("continuar o ciclo fecha a confirmação sem gravar", async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await user.click(screen.getByRole("button", { name: "Ações do lead" }));
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Encerrar ciclo e mover para Follow-up de eventos",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Continuar ciclo" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Encerrar ciclo?" })).toBeNull(),
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("sem permissão de mexer no funil, encerrar o ciclo não aparece", async () => {
+    estado.podeMover = false;
+    const user = userEvent.setup();
+    renderMenu();
+    await user.click(screen.getByRole("button", { name: "Ações do lead" }));
+    await screen.findByRole("menuitem", { name: "Editar" });
+    expect(
+      screen.queryByRole("menuitem", { name: "Encerrar ciclo e mover para Follow-up de eventos" }),
+    ).toBeNull();
   });
 
   it("com permissão, 'Levar para outro funil' aparece no menu — mesmo gate do Excluir", async () => {

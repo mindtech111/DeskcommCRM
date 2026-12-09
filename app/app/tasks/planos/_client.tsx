@@ -40,10 +40,12 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { randomId } from "@/lib/random-id";
 import { ArrowBendUpLeft } from "@/lib/ui/icons";
+import { ETAPA_PADRAO_DO_CICLO } from "@/lib/leads/encerrar-ciclo";
 import type { PassoDePlano, PlanoDeTarefas } from "@/lib/tarefas/plano";
 import { PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
 
 const CHAVE_DA_CONSULTA = ["settings", "task-plans"] as const;
+const CHAVE_DO_CICLO = ["settings", "encerrar-ciclo"] as const;
 
 function rotuloDaPrioridade(t: (s: string) => string, p: string): string {
   if (p === "low") return t("Baixa");
@@ -72,13 +74,13 @@ export function PlanosDeTarefa() {
   const qc = useQueryClient();
   const [rascunho, setRascunho] = useState<PlanoDeTarefas | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [etapa, setEtapa] = useState<string | null>(null);
 
   const q = useQuery({
     queryKey: CHAVE_DA_CONSULTA,
     queryFn: async () =>
-      (await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>(
-        "/api/v1/settings/task-plans",
-      )).data,
+      (await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>("/api/v1/settings/task-plans"))
+        .data,
   });
 
   const salvar = useMutation({
@@ -95,6 +97,33 @@ export function PlanosDeTarefa() {
       setErro(null);
       setRascunho(null);
       void qc.invalidateQueries({ queryKey: CHAVE_DA_CONSULTA });
+    },
+    onError: (e: Error) => setErro(e.message),
+  });
+
+  const ciclo = useQuery({
+    queryKey: CHAVE_DO_CICLO,
+    queryFn: async () =>
+      (
+        await apiClient.get<{ data: { etapa: string; padrao: string } }>(
+          "/api/v1/settings/encerrar-ciclo",
+        )
+      ).data,
+  });
+  const etapaGravada = ciclo.data?.etapa ?? ETAPA_PADRAO_DO_CICLO;
+  const etapaVisivel = etapa ?? etapaGravada;
+
+  const salvarEtapa = useMutation({
+    mutationFn: async (nome: string) =>
+      (
+        await apiClient.patch<{ data: { etapa: string } }>("/api/v1/settings/encerrar-ciclo", {
+          etapa: nome.trim(),
+        })
+      ).data,
+    onSuccess: (data) => {
+      setErro(null);
+      setEtapa(null);
+      qc.setQueryData(CHAVE_DO_CICLO, data);
     },
     onError: (e: Error) => setErro(e.message),
   });
@@ -123,7 +152,9 @@ export function PlanosDeTarefa() {
       passos: rascunho.passos.map((p, i) => ({ ...p, ordem: i + 1 })),
     };
     const outraVez = planos.some((p) => p.id === pronto.id);
-    salvar.mutate(outraVez ? planos.map((p) => (p.id === pronto.id ? pronto : p)) : [...planos, pronto]);
+    salvar.mutate(
+      outraVez ? planos.map((p) => (p.id === pronto.id ? pronto : p)) : [...planos, pronto],
+    );
   }
 
   function excluir(plano: PlanoDeTarefas) {
@@ -162,8 +193,41 @@ export function PlanosDeTarefa() {
         </Button>
       </header>
 
+      <Card className="space-y-3 p-4">
+        <div>
+          <h2 className="text-sm font-medium">{t("Etapa ao encerrar o ciclo")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "Quando alguém encerra o ciclo de um negócio, ele vai para a etapa com este nome, no funil desse negócio. Em branco, vale Follow-up de eventos.",
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-56 flex-1 space-y-1">
+            <Label htmlFor="etapa-do-ciclo">{t("Nome da etapa")}</Label>
+            <Input
+              id="etapa-do-ciclo"
+              value={etapaVisivel}
+              onChange={(e) => setEtapa(e.target.value)}
+              placeholder={ETAPA_PADRAO_DO_CICLO}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={salvarEtapa.isPending || etapaVisivel.trim() === etapaGravada}
+            onClick={() => salvarEtapa.mutate(etapaVisivel)}
+          >
+            {t("Salvar etapa")}
+          </Button>
+        </div>
+      </Card>
+
       {erro ? (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+        >
           {erro}
         </p>
       ) : null}
@@ -204,7 +268,11 @@ export function PlanosDeTarefa() {
                 variant="ghost"
                 onClick={() => {
                   setErro(null);
-                  setRascunho({ ...plano, descricao: plano.descricao, passos: plano.passos.map((p) => ({ ...p })) });
+                  setRascunho({
+                    ...plano,
+                    descricao: plano.descricao,
+                    passos: plano.passos.map((p) => ({ ...p })),
+                  });
                 }}
               >
                 {t("Editar")}
@@ -336,7 +404,9 @@ function Editor({
                 <Label>{t("Atribuir a")}</Label>
                 <Select
                   value={
-                    typeof passo.atribuir_a === "object" ? passo.atribuir_a.usuario_id : "dono_do_lead"
+                    typeof passo.atribuir_a === "object"
+                      ? passo.atribuir_a.usuario_id
+                      : "dono_do_lead"
                   }
                   onValueChange={(v) =>
                     mudarPasso(indice, {

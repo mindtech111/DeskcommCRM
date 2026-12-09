@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   "lead.updated",
   "lead.deleted",
   "lead.moved",
+  // Encerrar o ciclo da cadência: cancela as tarefas do plano e muda a etapa.
+  "lead.cycle_closed",
   "lead.won",
   "lead.lost",
   "lead.bulk_action",
@@ -1132,6 +1134,8 @@ export const AUDIT_ACTIONS = [
   // Planos de tarefa (#1752): a lista `settings.task_plans` mudou pela rota
   // `settings/task-plans` — mesma família de `campaign.settings_updated`.
   "task_plans.settings_updated",
+  // O nome da etapa de destino do encerrar ciclo (`settings.encerrar_ciclo`).
+  "encerrar_ciclo.settings_updated",
 
   // Fontes liberadas do banco externo (Spec 23): o administrador trocou o modo
   // (`all`/`list`) e a lista do que o assistente pode ler. O metadata carrega só

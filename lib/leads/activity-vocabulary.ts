@@ -154,6 +154,15 @@ export type ActivityType =
    */
   | "task_plan_applied"
   /**
+   * Alguém encerrou o ciclo da cadência neste negócio.
+   *
+   * A linha é o que a timeline mostra e, ao mesmo tempo, a trava que impede
+   * `apply_task_plan` de recriar as tarefas daqueles planos: `payload.plano_ids`
+   * lista o que foi encerrado. Sem ela, cancelar a tarefa apagaria o trabalho
+   * pendente e o próximo disparo da regra montaria a cadência de novo.
+   */
+  | "cycle_closed"
+  /**
    * DOIS CADASTROS DA MESMA PESSOA VIRARAM UM. Emitido por
    * `fn_mesclar_contatos` (migration 0215) em cada negócio que o contato
    * vencedor passou a ter — inclusive nos que ELE não tinha e herdou do
@@ -312,6 +321,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_plan_applied: "Plano de tarefas aplicado",
+  cycle_closed: "Ciclo encerrado",
   // Rótulo com OBJETO e sem jargão de banco: "Mesclado" sozinho é palavra de
   // engenheiro. O que aconteceu, para quem lê a timeline do negócio, é que dois
   // cadastros da mesma pessoa viraram um — e é por isso que este negócio pode

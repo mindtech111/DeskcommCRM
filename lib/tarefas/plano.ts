@@ -214,6 +214,14 @@ export async function aplicarPlanoDeTarefas(
   if (marca.erro) return { ok: false, codigo: "falha", erro: marca.erro };
   if (marca.ja) return { ok: true, ja_aplicado: true, tarefa_ids: [] };
 
+  // Encerrar o ciclo cancela as tarefas, mas a cadência não pode nascer de
+  // novo no disparo seguinte (a mudança de etapa reemite `lead.stage_changed`).
+  // A marca `task_plan_applied` já segurava o caso comum; `cycle_closed` segura
+  // o plano mesmo se aquela marca não estiver mais na timeline.
+  const ciclo = await planoBarradoPeloCiclo(db, organizationId, leadId, planoId);
+  if (ciclo.erro) return { ok: false, codigo: "falha", erro: ciclo.erro };
+  if (ciclo.barrado) return { ok: true, ja_aplicado: true, tarefa_ids: [] };
+
   // ═══ O plano INTEIRO contra o negócio ANTES do primeiro INSERT ═══
   //
   // A recusa por configuração (`sem_dono`, `titulo_vazio`) acontecia DENTRO do
@@ -322,4 +330,33 @@ async function jaFoiAplicado(
     (linha) => (linha as { payload?: { plano_id?: unknown } }).payload?.plano_id === planoId,
   );
   return { ja };
+}
+
+/**
+ * O ciclo deste negócio já encerrou ESTE plano?
+ *
+ * `payload.plano_ids` é a lista gravada por `encerrarCiclo`. Outro plano, de
+ * outra etapa, continua podendo nascer: a trava é por id, não da organização.
+ */
+async function planoBarradoPeloCiclo(
+  db: SupabaseClient,
+  organizationId: string,
+  leadId: string,
+  planoId: string,
+): Promise<{ barrado: boolean; erro?: string }> {
+  const { data, error } = await db
+    .from("crm_lead_activities")
+    .select("payload")
+    .eq("organization_id", organizationId)
+    .eq("lead_id", leadId)
+    .eq("type", "cycle_closed")
+    .limit(200);
+
+  if (error) return { barrado: false, erro: error.message };
+
+  const barrado = (data ?? []).some((linha) => {
+    const ids = (linha as { payload?: { plano_ids?: unknown } }).payload?.plano_ids;
+    return Array.isArray(ids) && ids.includes(planoId);
+  });
+  return { barrado };
 }
