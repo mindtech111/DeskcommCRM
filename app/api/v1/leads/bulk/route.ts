@@ -35,6 +35,7 @@ import {
   validaCamposExigidos,
 } from "@/lib/leads/campos-exigidos";
 import { encerrarCiclo } from "@/lib/leads/encerrar-ciclo";
+import { MENSAGEM_VALOR_DO_GANHO, valorDoGanhoValido } from "@/lib/leads/valor-do-ganho";
 import { createClient } from "@/lib/supabase/server";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: scoped } = await supabase
     .from("crm_leads")
     .select(
-      "id, organization_id, tags, stage_id, pipeline_id, contact_id, lost_reason, custom_fields, won_reason, status, updated_at",
+      "id, organization_id, tags, stage_id, pipeline_id, contact_id, lost_reason, custom_fields, won_reason, status, updated_at, value_cents",
     )
     .eq("organization_id", organizationId)
     .in("id", input.lead_ids);
@@ -286,6 +287,30 @@ export async function POST(req: NextRequest): Promise<Response> {
           requestId,
           details: { lead_ids: leadIdsSemCampos, faltando: faltandoPorCard },
         });
+      }
+
+      if (etapaDeDestino.is_won === true) {
+        const semValor = visible.filter(
+          (linha) => linha.status !== "won" && !valorDoGanhoValido(linha.value_cents),
+        );
+        const proposto = input.params.value_cents;
+        if (semValor.length > 0 && !valorDoGanhoValido(proposto)) {
+          return fail("valor_do_ganho_obrigatorio", t(MENSAGEM_VALOR_DO_GANHO), 422, {
+            requestId,
+            details: { lead_ids: semValor.map((linha) => linha.id) },
+          });
+        }
+        if (semValor.length > 0 && valorDoGanhoValido(proposto)) {
+          const { error: erroValor } = await supabase
+            .from("crm_leads")
+            .update({ value_cents: proposto })
+            .eq("organization_id", organizationId)
+            .in(
+              "id",
+              semValor.map((linha) => linha.id),
+            );
+          if (erroValor) return fail("internal_error", erroValor.message, 500, { requestId });
+        }
       }
 
       // Migration 0209: quem posiciona é o banco. Escrever aqui um

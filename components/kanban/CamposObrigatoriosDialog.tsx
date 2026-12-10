@@ -56,6 +56,7 @@ interface CamposObrigatoriosDialogProps {
     customFields: Record<string, unknown>;
     wonReason?: string;
     dataVenda?: string;
+    valueCents?: number;
   }) => void;
   /** Enquanto o reenvio não responde, o botão fica travado. */
   isPending?: boolean;
@@ -99,6 +100,7 @@ export function CamposObrigatoriosDialog({
   const t = useT();
   const [valores, setValores] = useState<Record<string, string>>({});
   const [dataVenda, setDataVenda] = useState("");
+  const [valorReais, setValorReais] = useState("");
   const relogio = agora ?? new Date();
 
   // Troca de recusa zera o formulário: um diálogo reaproveitado com os valores
@@ -107,6 +109,7 @@ export function CamposObrigatoriosDialog({
   useEffect(() => {
     if (open) {
       setValores({});
+      setValorReais("");
       setDataVenda(recusa?.args.dataVenda ?? hojeNoFuso(fuso, agora ?? new Date()));
     }
   }, [open, recusa, fuso, agora]);
@@ -115,7 +118,9 @@ export function CamposObrigatoriosDialog({
 
   const campos = recusa.faltando;
   const pedeData = recusa.pedeDataDaVenda === true;
-  const soAData = pedeData && campos.length === 0;
+  const pedeValor = recusa.pedeValor === true;
+  const centavos = pedeValor ? parseReaisToCents(valorReais) : null;
+  const soAData = pedeData && !pedeValor && campos.length === 0;
 
   const valido = campos.every((campo) => {
     if (campo.tipo === "boolean") return true;
@@ -132,7 +137,7 @@ export function CamposObrigatoriosDialog({
       }
     }
     return true;
-  }) && (!pedeData || /^\d{4}-\d{2}-\d{2}$/.test(dataVenda));
+  }) && (!pedeData || /^\d{4}-\d{2}-\d{2}$/.test(dataVenda)) && (!pedeValor || (centavos !== null && centavos > 0));
 
   const confirmar = () => {
     if (!valido || isPending) return;
@@ -163,6 +168,7 @@ export function CamposObrigatoriosDialog({
       customFields,
       ...(wonReason !== undefined ? { wonReason } : {}),
       ...(pedeData ? { dataVenda } : {}),
+      ...(pedeValor && centavos !== null && centavos > 0 ? { valueCents: centavos } : {}),
     });
   };
 
@@ -172,15 +178,29 @@ export function CamposObrigatoriosDialog({
         <DialogHeader>
           <DialogTitle>{soAData ? t("Data da venda") : t("Campos obrigatórios")}</DialogTitle>
           <DialogDescription>
-            {soAData
-              ? t("Confirme o dia em que a venda aconteceu. O padrão é hoje.")
-              : t(
-                  "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.",
-                )}
+            {pedeValor
+              ? t("Informe o valor da venda, maior que zero, para marcar como ganho.")
+              : soAData
+                ? t("Confirme o dia em que a venda aconteceu. O padrão é hoje.")
+                : t(
+                    "Este funil exige alguns dados antes de mover o negócio. Preencha o que falta para continuar.",
+                  )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
+          {pedeValor && (
+            <div className="space-y-1">
+              <Label htmlFor="valor-do-ganho">{t("Valor da venda")}</Label>
+              <Input
+                id="valor-do-ganho"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={valorReais}
+                onChange={(e) => setValorReais(e.target.value)}
+              />
+            </div>
+          )}
           {pedeData && (
             <CampoDataDaVenda
               value={dataVenda}

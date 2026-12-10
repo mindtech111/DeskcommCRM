@@ -240,8 +240,9 @@ describe("aplicarPlanoDeTarefas", () => {
       new Date(AGORA.getTime() + 2 * 86_400_000).toISOString(),
       new Date(AGORA.getTime() + 5 * 86_400_000).toISOString(),
     ]);
-    // `dono_do_lead` resolve no dono do negócio; `{ usuario_id }` passa direto.
-    expect(tarefas.map((t) => t.assigned_to)).toEqual([DONO, DONO, OUTRO]);
+    // O dono do negócio leva os três passos. O usuário gravado no passo 3
+    // (OUTRO) só seria usado se o negócio não tivesse responsável.
+    expect(tarefas.map((t) => t.assigned_to)).toEqual([DONO, DONO, DONO]);
     expect(tarefas.every((t) => t.lead_id === LEAD && t.status === "pending")).toBe(true);
     // A ordem declarada é a ordem da escrita — nada de paralelizar e reordenar.
     expect(tarefas.map((t) => t.priority)).toEqual(["high", "medium", "low"]);
@@ -281,6 +282,51 @@ describe("aplicarPlanoDeTarefas", () => {
 
     expect(resultado.ok && resultado.ja_aplicado).toBe(false);
     expect(db.tarefasInseridas()).toHaveLength(3);
+  });
+
+  it("sem dono, a tarefa cai na pessoa configurada no passo", async () => {
+    const db = dbCom({
+      dono: null,
+      settings: {
+        task_plans: [
+          {
+            id: PLANO,
+            nome: "Só o fallback",
+            passos: [
+              {
+                ordem: 1,
+                titulo: "1º follow-up",
+                vence_em_dias: 0,
+                atribuir_a: { usuario_id: OUTRO },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const resultado = await aplicar(db);
+
+    expect(resultado.ok).toBe(true);
+    expect(db.tarefasInseridas().map((t) => t.assigned_to)).toEqual([OUTRO]);
+  });
+
+  it("contato interno não recebe tarefa de cadência", async () => {
+    const db = dbCom({
+      contato: {
+        id: CONTATO,
+        organization_id: ORG,
+        name: "Recepção",
+        display_name: null,
+        phone_number: "+5511987654321",
+        is_internal: true,
+      },
+    });
+
+    const resultado = await aplicar(db);
+
+    expect(resultado).toEqual({ ok: false, codigo: "contato_interno" });
+    expect(db.tarefasInseridas()).toHaveLength(0);
   });
 
   it("⭐ reaplicar o mesmo plano ao mesmo negócio não duplica", async () => {

@@ -4638,6 +4638,7 @@ export type Database = {
           id: string
           is_anonymized: boolean
           is_blocked: boolean
+          is_internal: boolean
           is_merged_into: string | null
           is_personal: boolean
           kind: string
@@ -4682,6 +4683,7 @@ export type Database = {
           id?: string
           is_anonymized?: boolean
           is_blocked?: boolean
+          is_internal?: boolean
           is_merged_into?: string | null
           is_personal?: boolean
           kind?: string
@@ -4726,6 +4728,7 @@ export type Database = {
           id?: string
           is_anonymized?: boolean
           is_blocked?: boolean
+          is_internal?: boolean
           is_merged_into?: string | null
           is_personal?: boolean
           kind?: string

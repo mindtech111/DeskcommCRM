@@ -36,6 +36,7 @@ import {
   DATA_VENDA_INVALIDA,
   closedAtParaGanho,
 } from "@/lib/leads/data-da-venda";
+import { recusaValorDoGanho, valorDoGanhoValido } from "@/lib/leads/valor-do-ganho";
 import {
   razaoDaPerdaNaTimeline,
   recusaDeMotivoDaPerdaPeloBanco,
@@ -71,6 +72,8 @@ export interface EncerraDemandaInput {
    * ação. Negócio que já está ganho ignora o campo (a correção é o PATCH).
    */
   dataVenda?: string | null;
+  /** Centavos da venda, na mesma escrita do ganho. */
+  valueCents?: number | null;
 }
 
 export interface DemandaEncerrada {
@@ -227,6 +230,20 @@ export async function encerraDemanda(
   // está nela passa — quem aplica é o servidor, porque para o GANHO não há
   // trigger no banco (a CHECK da perda é `crm_leads_lost_reason_required`).
   if (input.desfecho === "won") {
+    const recusaDoValor = recusaValorDoGanho({
+      entrandoEmGanho: true,
+      valorAtual: (lead as { value_cents?: unknown }).value_cents,
+      ...(input.valueCents !== undefined ? { valorProposto: input.valueCents } : {}),
+    });
+    if (recusaDoValor) {
+      throw new ApiError(
+        422,
+        recusaDoValor.codigo,
+        undefined,
+        ctx.requestId,
+        traduzir(recusaDoValor.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
     const recusaGanho = recusaDeMotivoDoGanho({
       motivo: input.motivo,
       settingsDoFunil: settings,
@@ -258,6 +275,9 @@ export async function encerraDemanda(
   // decidida acima, nunca do banco).
   if (input.desfecho === "won" && input.motivo?.trim()) {
     patch.won_reason = input.motivo.trim();
+  }
+  if (input.desfecho === "won" && valorDoGanhoValido(input.valueCents)) {
+    patch.value_cents = input.valueCents;
   }
   // O `closed_at` entra NA MESMA escrita da etapa. O gatilho
   // `fn_crm_lead_close_on_stage` faz `coalesce(new.closed_at, now())` — sem

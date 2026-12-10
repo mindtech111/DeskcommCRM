@@ -40,6 +40,8 @@ interface WinArgs {
   leadId: string;
   /** Dia da venda (`AAAA-MM-DD`). Ausente = o instante do clique. */
   dataVenda?: string;
+  /** Centavos, quando o negócio ainda não tem valor maior que zero. */
+  valueCents?: number;
 }
 interface LoseArgs {
   leadId: string;
@@ -50,10 +52,11 @@ export function useWinLead(pipelineId: string) {
   const qc = useQueryClient();
   const queryKey = ["board", pipelineId] as const;
   return useMutation({
-    mutationFn: async ({ leadId, dataVenda }: WinArgs) => {
+    mutationFn: async ({ leadId, dataVenda, valueCents }: WinArgs) => {
       marcarEcoLocal(leadId);
       return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/win`, {
         ...(dataVenda ? { data_venda: dataVenda } : {}),
+        ...(valueCents !== undefined ? { value_cents: valueCents } : {}),
       });
     },
     onSuccess: (res, { leadId }) => {

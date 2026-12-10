@@ -153,7 +153,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   }));
 
   let semDonoNoPeriodo = 0;
-  // Desempenho por atendente: fn_painel_comercial (0693, invoker), mesma janela.
+  // Desempenho por atendente: fn_painel_comercial (0702, definidor com guarda
+  // de gerente — a rota já exige manager), mesma janela.
   const leituraEquipe = (async () => {
     const { data: eq, error: eqErr } = await supabase.rpc("fn_painel_comercial", {
       p_org: authz.org.orgId,

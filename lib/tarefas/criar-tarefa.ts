@@ -19,6 +19,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { contatoEInterno, numerosInternosDe } from "@/lib/contatos/interno";
 import { logger } from "@/lib/logger";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { truncar } from "@/lib/notifications/push_payload";
@@ -27,12 +28,30 @@ import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import { PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
 
 /**
- * Quem fica com a tarefa: o dono do negócio, ou uma pessoa escolhida na regra.
+ * Quem a regra nomeia. O responsável de fato é `responsavelDaTarefaAutomatica`:
+ * o dono do negócio vem primeiro; o usuário gravado na regra só entra quando
+ * o negócio não tem dono.
  *
- * `dono_do_lead` é a forma nominal — quem monta a regra não sabe (nem deve
- * saber) o uuid de quem vai atender amanhã; o dono muda, a regra não.
+ * Antes (até esta mudança) `{ usuario_id }` ganhava sempre — a cadência
+ * "Cadência SDR · consulta" apontava para uma pessoa fixa e ignorava o
+ * responsável da maioria dos negócios. `dono_do_lead` continua sendo a forma
+ * nominal: quem monta a regra não precisa saber o uuid de quem atende amanhã.
  */
 export type AtribuicaoDaTarefa = "dono_do_lead" | { usuario_id: string };
+
+/**
+ * Dono do negócio, se houver. Senão, a pessoa configurada na regra.
+ * Sem os dois, `null` — a tarefa não nasce órfã.
+ */
+export function responsavelDaTarefaAutomatica(
+  atribuirA: AtribuicaoDaTarefa,
+  lead: { owner_user_id?: string | null } | null | undefined,
+): string | null {
+  const dono = lead?.owner_user_id ?? null;
+  if (dono) return dono;
+  if (typeof atribuirA === "object" && atribuirA.usuario_id) return atribuirA.usuario_id;
+  return null;
+}
 
 export interface PedidoDeTarefa {
   organizationId: string;
@@ -53,7 +72,7 @@ export interface PedidoDeTarefa {
 
 export type ResultadoDaTarefa =
   | { ok: true; tarefa_id: string; assigned_to: string | null }
-  | { ok: false; codigo: "sem_alvo" | "sem_dono" | "titulo_vazio" | "falha"; erro?: string };
+  | { ok: false; codigo: "sem_alvo" | "sem_dono" | "titulo_vazio" | "contato_interno" | "falha"; erro?: string };
 
 export type LeadDoPedido = {
   id: string;
@@ -66,6 +85,8 @@ export type ContatoDoPedido = {
   id: string;
   name?: string | null;
   display_name?: string | null;
+  phone_number?: string | null;
+  is_internal?: boolean | null;
 };
 
 /**
@@ -112,9 +133,9 @@ export function recusaDeConfiguracao(
   titulo: string,
   valores: { lead?: LeadDoPedido | null; contact?: ContatoDoPedido | null },
 ): "sem_dono" | "titulo_vazio" | null {
-  const atribuido =
-    typeof atribuirA === "object" ? atribuirA.usuario_id : (valores.lead?.owner_user_id ?? null);
-  if (!atribuido) return "sem_dono";
+  // Dono primeiro. O usuário da regra só cobre o negócio sem responsável —
+  // senão toda a cadência cai na pessoa fixa gravada no passo.
+  if (!responsavelDaTarefaAutomatica(atribuirA, valores.lead)) return "sem_dono";
   if (!interpolarTitulo(titulo, valores)) return "titulo_vazio";
   return null;
 }
@@ -152,7 +173,7 @@ export async function criarTarefaInterna(
     ? ((
         await db
           .from("contacts")
-          .select("id, name, display_name")
+          .select("id, name, display_name, phone_number, is_internal")
           .eq("id", contactId)
           .eq("organization_id", pedido.organizationId)
           .maybeSingle()
@@ -163,11 +184,19 @@ export async function criarTarefaInterna(
     return { ok: false, codigo: "sem_alvo" };
   }
 
+  const organizacao = await db
+    .from("organizations")
+    .select("settings")
+    .eq("id", pedido.organizationId)
+    .maybeSingle();
+  if (contatoEInterno(contact, numerosInternosDe(organizacao.data?.settings))) {
+    return { ok: false, codigo: "contato_interno" };
+  }
+
   const recusa = recusaDeConfiguracao(pedido.atribuirA, pedido.titulo, { lead, contact });
   if (recusa) return { ok: false, codigo: recusa };
 
-  const assignedTo =
-    typeof pedido.atribuirA === "object" ? pedido.atribuirA.usuario_id : (lead?.owner_user_id ?? null);
+  const assignedTo = responsavelDaTarefaAutomatica(pedido.atribuirA, lead);
   const titulo = interpolarTitulo(pedido.titulo, { lead, contact });
 
   const dueDate = new Date(agora.getTime() + pedido.venceEmDias * 86_400_000).toISOString();

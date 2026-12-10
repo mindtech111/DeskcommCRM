@@ -70,6 +70,12 @@ export const moveLeadSchema = z.object({
    * ganho já fechado é o PATCH, e é gerente ou acima.
    */
   data_venda: dataVendaSchema.optional(),
+  /**
+   * Valor da venda, em centavos, na MESMA escrita que entra na etapa de ganho.
+   * Ausente conserva o que o negócio já tem. Zero não fecha venda — a recusa
+   * mora em `lib/leads/valor-do-ganho.ts`.
+   */
+  value_cents: z.number().int().nonnegative().max(100_000_000_00).optional(),
 });
 export type MoveLeadInput = z.infer<typeof moveLeadSchema>;
 
@@ -93,6 +99,8 @@ export const winLeadSchema = z.object({
   won_reason: z.string().max(500).optional(),
   /** Dia da venda (`AAAA-MM-DD`). Ausente = o instante da ação, como hoje. */
   data_venda: dataVendaSchema.optional(),
+  /** Centavos da venda, quando o negócio ainda não tem valor maior que zero. */
+  value_cents: z.number().int().nonnegative().max(100_000_000_00).optional(),
 });
 export type WinLeadInput = z.infer<typeof winLeadSchema>;
 
@@ -296,6 +304,11 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
        * `lib/leads/motivo-da-perda.ts`.
        */
       lost_reason: z.string().max(500).optional(),
+      /**
+       * Valor aplicado aos negócios do lote que entram em etapa de ganho sem
+       * valor. Quem já tem valor maior que zero conserva o seu.
+       */
+      value_cents: z.number().int().nonnegative().max(100_000_000_00).optional(),
     }),
   }),
   z.object({

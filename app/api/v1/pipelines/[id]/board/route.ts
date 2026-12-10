@@ -276,7 +276,10 @@ async function withConversas(
       .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee, tags")
       .eq("organization_id", organizationId)
       .in("contact_id", lote)
-      .order("last_message_at", { ascending: false, nullsFirst: false }),
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      // Teto por lote: o card só usa a conversa mais recente de cada contato.
+      // Sem isto um contato com histórico enorme devolvia a tabela inteira.
+      .limit(500),
   );
   if (error) return { leads, error: error.message };
 

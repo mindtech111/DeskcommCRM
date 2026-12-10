@@ -61,6 +61,7 @@ export async function POST(
         desfecho: "won",
         motivo: lido.data.won_reason ?? null,
         dataVenda: lido.data.data_venda ?? null,
+        ...(lido.data.value_cents !== undefined ? { valueCents: lido.data.value_cents } : {}),
       },
     );
     return ok(lead, { requestId });

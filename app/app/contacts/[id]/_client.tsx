@@ -49,6 +49,8 @@ import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { ConversaNoDossie } from "@/components/kanban/ConversaNoDossie";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { origemDoContato } from "@/lib/leads/origem-do-contato";
+import { apiClient } from "@/lib/api/client";
+import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { DialButton } from "@/components/voice/DialButton";
 
@@ -87,6 +89,7 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [] }: Props) 
   const pipelineQuery = useDefaultPipeline(Boolean(activeOrg));
   const [editOpen, setEditOpen] = useState(false);
   const [anonOpen, setAnonOpen] = useState(false);
+  const [marcandoInterno, setMarcandoInterno] = useState(false);
   // Desfazer o descadastro é o override da regra W-02 — só admin, e auditado.
   // O hook fica ANTES dos early returns: chamá-lo depois mudaria a ordem dos
   // hooks entre renderizações e o React reprova.
@@ -198,6 +201,7 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [] }: Props) 
               <ChipDeEtiqueta key={t} tag={t} />
             ))}
             {contact.is_blocked && <Badge variant="warning">{t("Bloqueado")}</Badge>}
+            {contact.is_internal && <Badge variant="secondary">{t("Número interno")}</Badge>}
             {/* Selo lido da COLUNA, nunca da etiqueta (critério 5): editar
                 etiquetas não apaga o selo — mesma regra do "Bloqueado" acima. */}
             {contact.is_personal && <Badge variant="secondary">{t("Pessoal")}</Badge>}
@@ -210,6 +214,25 @@ export function ContactDetailClient({ contactId, paineisDeModulo = [] }: Props) 
         </div>
         {!contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={marcandoInterno}
+                onClick={() => {
+                  setMarcandoInterno(true);
+                  const pedido = contact.is_internal
+                    ? apiClient.delete(`/api/v1/contacts/${contact.id}/interno`)
+                    : apiClient.post(`/api/v1/contacts/${contact.id}/interno`, {});
+                  void pedido
+                    .then(() => q.refetch())
+                    .catch((erro: unknown) => showApiError(erro))
+                    .finally(() => setMarcandoInterno(false));
+                }}
+              >
+                {contact.is_internal ? t("Desmarcar número interno") : t("Marcar como número interno")}
+              </Button>
+            )}
             {/* O CAMINHO DE VOLTA do descadastro. Sem ele, o contato que pediu
                 para sair — ou que caiu num falso positivo — ficava preso para
                 sempre: `before-send` recusa todo envio, o funil não cria lead,

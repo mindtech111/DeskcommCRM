@@ -295,6 +295,8 @@ export const ApiErrorCodes = {
   // escolher sem lista, e quem não informou digitar sem caminho.
   required_fields_missing: "required_fields_missing",
   won_reason_invalid: "won_reason_invalid",
+  // 422: etapa de ganho sem value_cents > 0. A mensagem pede o valor em português.
+  valor_do_ganho_obrigatorio: "valor_do_ganho_obrigatorio",
 
   // ─── AVISO DE CASO NO WHATSAPP (migration 0292, onda 8) ───
   //

@@ -18,6 +18,7 @@ ser fonte sem ninguém decidir isso.
 |---|---|
 | `encerrar-ciclo.architecture.json` | encerrar o ciclo da cadência no card: cancela as tarefas do plano, move para a etapa configurada (padrão Follow-up de eventos) e a marca impede a regra de reaplicar o plano |
 | `contatos-feitos-ontem.architecture.json` | bloco do resumo comercial das 8h: mensagens de ontem por usuário do CRM e por número conectado, sem nome de contato |
+| `painel-comercial-honesto.architecture.json` | valor obrigatório no ganho, números internos fora do painel e da cadência, funil pela passagem real e tarefa da cadência no responsável do negócio |
 | `nomes-internos-das-conexoes.architecture.json` | renomeação interna dos canais — cartões de WhatsApp, parceiro e redes sociais → rota tenant-aware → `channel_sessions.display_name` → cartões e seletores, com auditoria e sem alterar o nome público no provedor |
 | `conversoes-de-anuncios.architecture.json` | venda, entrega, protocolo assíncrono, pendências e reprocessamento |
 | `prospeccao-nativa.architecture.json` | busca comercial, fila gradual, configuração conversacional persistente, sandbox e assistente de voz opcional |

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Painel comercial honesto",
+    "subtitle": "Valor no ganho, número interno fora da conta, funil pelo histórico, cadência no responsável",
+    "output": "painel-comercial-honesto.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "tela", "label": "Tela" },
+    { "id": "regra", "label": "Regra" },
+    { "id": "banco", "label": "Banco" }
+  ],
+  "mainPath": ["quadro", "valor", "painel"],
+  "nodes": [
+    { "id": "quadro", "lane": "tela", "col": 1, "type": "ui", "label": "Arrasto, menu, dossiê e lote" },
+    { "id": "valor", "lane": "regra", "col": 2, "type": "service", "label": "recusaValorDoGanho" },
+    { "id": "lista", "lane": "tela", "col": 1, "type": "ui", "label": "Configurações › Números internos" },
+    { "id": "interno", "lane": "banco", "col": 2, "type": "database", "label": "fn_contato_e_interno" },
+    { "id": "painel", "lane": "banco", "col": 3, "type": "database", "label": "fn_painel_comercial_v2 por passagem real" },
+    { "id": "cadencia", "lane": "regra", "col": 2, "type": "service", "label": "criarTarefaInterna: dono, senão a regra" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "quadro", "to": "valor", "label": "ganho sem valor" },
+    { "id": "e2", "from": "valor", "to": "painel", "label": "value_cents > 0" },
+    { "id": "e3", "from": "lista", "to": "interno", "label": "settings.numeros_internos" },
+    { "id": "e4", "from": "interno", "to": "painel", "label": "fora da conta" },
+    { "id": "e5", "from": "interno", "to": "cadencia", "label": "não cria tarefa" },
+    { "id": "e6", "from": "cadencia", "to": "quadro", "label": "tarefa do responsável" }
+  ]
+}

@@ -26,6 +26,7 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { apiClient } from "@/lib/api/client";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { useBulkAction } from "@/hooks/kanban/useBulkAction";
+import { parseReaisToCents } from "@/lib/money";
 import { resolveVocabulary } from "@/lib/kanban/vocabulary";
 import type { PipelineVocabulary, Stage } from "@/lib/kanban/types";
 import { LoseLeadDialog } from "./LoseLeadDialog";
@@ -67,6 +68,9 @@ export function BulkActionBar({
   const vocab = resolveVocabulary(vocabulary);
   const bulk = useBulkAction(pipelineId);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [etapaDeGanho, setEtapaDeGanho] = useState<string | null>(null);
+  const [valorDoLote, setValorDoLote] = useState("");
+  const [erroDoValor, setErroDoValor] = useState<string | null>(null);
   const [cicloAberto, setCicloAberto] = useState(false);
   const [etapaDoCiclo, setEtapaDoCiclo] = useState("Follow-up de eventos");
   const [loseOpen, setLoseOpen] = useState(false);
@@ -132,7 +136,7 @@ export function BulkActionBar({
       ? `1 ${vocab.lead} ${t("selecionado")}`
       : `${selectedIds.length} ${t("selecionados")}`;
 
-  const runMove = (stageId: string) => {
+  const runMove = (stageId: string, valueCents?: number) => {
     bulk.mutate(
       {
         action: "move",
@@ -140,7 +144,10 @@ export function BulkActionBar({
         // Sem `position_in_stage`: um escalar não posiciona N cards sem
         // empatá-los, e empate quebra o `midpoint()` do arrasto seguinte. Quem
         // dá a posição de cada um é `fn_mover_leads_em_lote` (migration 0209).
-        params: { stage_id: stageId },
+        params: {
+          stage_id: stageId,
+          ...(valueCents !== undefined ? { value_cents: valueCents } : {}),
+        },
       },
       { onSuccess: () => onClear() },
     );
@@ -241,7 +248,18 @@ export function BulkActionBar({
             <DropdownMenuLabel>{t("Etapa")}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {stages.map((s) => (
-              <DropdownMenuItem key={s.id} onClick={() => runMove(s.id)}>
+              <DropdownMenuItem
+                key={s.id}
+                onClick={() => {
+                  if (s.is_won) {
+                    setValorDoLote("");
+                    setErroDoValor(null);
+                    setEtapaDeGanho(s.id);
+                    return;
+                  }
+                  runMove(s.id);
+                }}
+              >
                 {s.name}
               </DropdownMenuItem>
             ))}
@@ -378,6 +396,55 @@ export function BulkActionBar({
           {t("Cancelar")}
         </Button>
       </div>
+
+      <Dialog
+        open={etapaDeGanho !== null}
+        onOpenChange={(aberto) => {
+          if (!aberto) setEtapaDeGanho(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Mover para ganho")}</DialogTitle>
+            <DialogDescription>
+              {t("Informe o valor da venda, maior que zero, para marcar como ganho.")}{" "}
+              {t("Usado nos negócios selecionados que ainda não têm valor maior que zero.")}
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            inputMode="decimal"
+            placeholder="0,00"
+            aria-label={t("Valor da venda")}
+            value={valorDoLote}
+            onChange={(e) => {
+              setValorDoLote(e.target.value);
+              setErroDoValor(null);
+            }}
+          />
+          {erroDoValor ? <p className="text-xs text-error-fg">{erroDoValor}</p> : null}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setEtapaDeGanho(null)} disabled={bulk.isPending}>
+              {t("Cancelar")}
+            </Button>
+            <Button
+              disabled={bulk.isPending}
+              onClick={() => {
+                const centavos = parseReaisToCents(valorDoLote);
+                if (centavos === null || centavos <= 0) {
+                  setErroDoValor(t("Informe o valor da venda, maior que zero, para marcar como ganho."));
+                  return;
+                }
+                const etapa = etapaDeGanho;
+                if (!etapa) return;
+                setEtapaDeGanho(null);
+                runMove(etapa, centavos);
+              }}
+            >
+              {t("Mover agora")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={cicloAberto} onOpenChange={setCicloAberto}>
         <DialogContent>

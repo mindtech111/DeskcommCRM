@@ -254,11 +254,16 @@ export async function encerrarCiclo(
   const atividades = (atividadesRes.data ?? []) as MarcaDeAtividade[];
   const { planoIds, tarefaIds } = planosETarefasDaCadencia(atividades);
 
-  const tarefasRes = await db
-    .from("crm_tasks")
-    .select("id, status")
-    .eq("organization_id", organizationId)
-    .eq("lead_id", leadId);
+  const tarefasRes =
+    tarefaIds.length === 0
+      ? { data: [], error: null }
+      : await db
+          .from("crm_tasks")
+          .select("id, status")
+          .eq("organization_id", organizationId)
+          .eq("lead_id", leadId)
+          .in("id", tarefaIds.slice(0, 200))
+          .limit(200);
   if (tarefasRes.error)
     return { ok: false, status: 500, codigo: "internal_error", mensagem: tarefasRes.error.message };
   const cancelar = tarefasACancelar(
