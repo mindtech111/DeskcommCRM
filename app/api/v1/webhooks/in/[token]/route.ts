@@ -61,6 +61,7 @@ import {
   normalizarCamposNumericos,
   webhookFormFieldsSchema,
 } from "@/lib/webhooks/formulario";
+import { estamparAtribuicaoDoFormulario } from "@/lib/webhooks/atribuicao-do-formulario";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -805,6 +806,18 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         error: eConsent.message,
       });
     }
+  }
+
+  // A conversão lê o CONTATO, não o card. utm_*, gclid e os cookies do
+  // navegador sobem para source_metadata com ad_platform "site", sem
+  // reescrever contacts.source e sem pisar numa origem de anúncio já gravada.
+  if (contactId) {
+    await estamparAtribuicaoDoFormulario(
+      admin,
+      source.organization_id as string,
+      contactId,
+      mapped,
+    );
   }
 
   // Classificação inicial (só Respondi por ora — os motivos de

@@ -26,6 +26,12 @@ export interface AtribuicaoParaEnvio {
   cliqueDeOrigem: string;
   telefone: string | null;
   identificadoresGoogle?: IdentificadoresGoogle;
+  /** E-mail do contato, ainda em claro. O transporte da Meta hasheia. */
+  email?: string;
+  /** Cookie `_fbc` (ou `fb.1.<ms>.<fbclid>` gravado na captação). Não se hasheia. */
+  fbc?: string;
+  /** Cookie `_fbp`. Não se hasheia. */
+  fbp?: string;
 }
 
 export type LeituraDeAtribuicao =
@@ -48,7 +54,7 @@ export async function lerAtribuicao(
 
   const { data, error } = await admin
     .from("contacts")
-    .select("phone_number, source_metadata")
+    .select("phone_number, email, source_metadata")
     .eq("id", contactId)
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -56,7 +62,11 @@ export async function lerAtribuicao(
   if (error) throw new Error("Não foi possível ler a origem do contato.");
   if (!data) return { temAtribuicao: false, motivo: "sem_contato" };
 
-  const linha = data as { phone_number: string | null; source_metadata: unknown };
+  const linha = data as {
+    phone_number: string | null;
+    email: string | null;
+    source_metadata: unknown;
+  };
   const meta =
     linha.source_metadata && typeof linha.source_metadata === "object"
       ? (linha.source_metadata as Record<string, unknown>)
@@ -64,16 +74,43 @@ export async function lerAtribuicao(
 
   const clique = typeof meta.ad_source_id === "string" ? meta.ad_source_id.trim() : "";
   const telefone = linha.phone_number ? linha.phone_number.replace(/\D/g, "") || null : null;
+  const email = emailUtil(linha.email);
 
-  // Quem chegou pela PÁGINA (link com código de origem) é carimbado `site`, sem
-  // clique. Se a UTM aponta para a Meta, a pessoa veio de um anúncio que levou à
-  // página — a venda é reportada à Meta pelo telefone, sem `ctwa_clid`. O
-  // transporte lê o `cliqueDeOrigem` vazio e troca a identidade do evento.
-  if (!clique && meta.ad_platform === "site" && utmDaMeta(meta.utm_source)) {
-    return {
-      temAtribuicao: true,
-      atribuicao: { plataforma: "meta_ads", cliqueDeOrigem: "", telefone },
-    };
+  // Página (link do WhatsApp ou formulário) é carimbada `site`.
+  //
+  // UTM da Meta, com ou sem clique ao lado: a venda vai para a Meta pelo
+  // telefone. O gclid solto que o código `[dk1:]` também grava NÃO vira Google
+  // — só `ad_raw.click_identifiers`, que o formulário escreve quando o envio
+  // não é anúncio da Meta. Assim o caminho antigo da página não muda de plataforma.
+  if (meta.ad_platform === "site") {
+    if (utmDaMeta(meta.utm_source)) {
+      return {
+        temAtribuicao: true,
+        atribuicao: completarMatch(
+          { plataforma: "meta_ads", cliqueDeOrigem: "", telefone },
+          meta,
+          email,
+        ),
+      };
+    }
+    const bruto =
+      meta.ad_raw && typeof meta.ad_raw === "object"
+        ? (meta.ad_raw as Record<string, unknown>)
+        : {};
+    const ids = lerIdentificadoresGoogle(bruto.click_identifiers);
+    const cliqueGoogle = ids?.gclid ?? ids?.gbraid ?? ids?.wbraid ?? "";
+    if (ids && cliqueGoogle) {
+      return {
+        temAtribuicao: true,
+        atribuicao: {
+          plataforma: "google_ads",
+          cliqueDeOrigem: cliqueGoogle,
+          telefone,
+          identificadoresGoogle: ids,
+        },
+      };
+    }
+    return { temAtribuicao: false, motivo: "sem_atribuicao" };
   }
 
   // Sem o clique não há atribuição utilizável: é ele que liga a venda ao anúncio.
@@ -99,14 +136,50 @@ export async function lerAtribuicao(
 
   return {
     temAtribuicao: true,
-    atribuicao: {
-      plataforma: meta.ad_platform,
-      ...(ids ? { identificadoresGoogle: ids } : {}),
-      cliqueDeOrigem: clique,
-      // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
-      // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
-      telefone,
-    },
+    atribuicao: completarMatch(
+      {
+        plataforma: meta.ad_platform,
+        ...(ids ? { identificadoresGoogle: ids } : {}),
+        cliqueDeOrigem: clique,
+        // Só dígitos: a plataforma exige E.164 sem `+` nem separadores ANTES do
+        // hash. Normalizar depois do hash seria tarde — o hash já estaria errado.
+        telefone,
+      },
+      meta,
+      email,
+    ),
+  };
+}
+
+const RE_ID = /^[A-Za-z0-9._~-]+$/;
+
+function textoDeId(valor: unknown): string | undefined {
+  if (typeof valor !== "string") return undefined;
+  const limpo = valor.trim();
+  if (limpo === "" || limpo.length > 512 || !RE_ID.test(limpo)) return undefined;
+  return limpo;
+}
+
+function emailUtil(valor: unknown): string | undefined {
+  if (typeof valor !== "string") return undefined;
+  const limpo = valor.trim().toLowerCase();
+  if (limpo.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(limpo)) return undefined;
+  return limpo;
+}
+
+/** Acrescenta o que a CAPI casa, só quando o contato tem. Ausente = o objeto de antes. */
+function completarMatch(
+  base: AtribuicaoParaEnvio,
+  meta: Record<string, unknown>,
+  email: string | undefined,
+): AtribuicaoParaEnvio {
+  const fbc = textoDeId(meta.fbc);
+  const fbp = textoDeId(meta.fbp);
+  return {
+    ...base,
+    ...(email ? { email } : {}),
+    ...(fbc ? { fbc } : {}),
+    ...(fbp ? { fbp } : {}),
   };
 }
 

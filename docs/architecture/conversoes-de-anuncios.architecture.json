@@ -170,6 +170,13 @@
       "col": 5,
       "type": "component",
       "label": "meta_ads_conversion_rules"
+    },
+    {
+      "id": "formulario",
+      "lane": "motor",
+      "col": 0,
+      "type": "component",
+      "label": "Webhook de formulário"
     }
   ],
   "edges": [
@@ -358,6 +365,18 @@
       "from": "tela",
       "to": "regras-meta",
       "label": "O que cada etapa informa à Meta"
+    },
+    {
+      "id": "formulario-origem",
+      "from": "formulario",
+      "to": "origem",
+      "label": "utm, clique e cookies no contato"
+    },
+    {
+      "id": "formulario-funil",
+      "from": "formulario",
+      "to": "funil",
+      "label": "card no funil"
     }
   ]
 }

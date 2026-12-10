@@ -53,11 +53,7 @@ export type PlataformaDeAnuncio = "meta_ads" | "google_ads";
  * deduplicados separadamente. `Etapa:<uuid>` vem das regras por etapa do Google
  * (0436) e `MetaEtapa:<uuid>` das da Meta (0524).
  */
-export type NomeDoEvento =
-  | "Purchase"
-  | "QualifiedLead"
-  | `Etapa:${string}`
-  | `MetaEtapa:${string}`;
+export type NomeDoEvento = "Purchase" | "QualifiedLead" | `Etapa:${string}` | `MetaEtapa:${string}`;
 
 /**
  * Uma conversão pronta para sair — no formato da CASA, não no da plataforma.
@@ -93,6 +89,15 @@ export interface ConversaoOffline {
   identificadoresGoogle?: IdentificadoresGoogle;
   /** E.164 sem `+`, ainda EM CLARO: o hash é responsabilidade do transporte. */
   telefone: string | null;
+  /**
+   * E-mail do contato, ainda EM CLARO. A Meta recebe o SHA-256 normalizado
+   * (trim + minúsculas). Ausente = o `user_data` não leva `em`.
+   */
+  email?: string | null;
+  /** `_fbc` já no formato da plataforma. Não se hasheia. */
+  fbc?: string | null;
+  /** `_fbp`. Não se hasheia. */
+  fbp?: string | null;
   valorCentavos: number | null;
   moeda: string;
   /**

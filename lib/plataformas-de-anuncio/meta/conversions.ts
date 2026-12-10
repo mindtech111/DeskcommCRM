@@ -115,10 +115,11 @@ async function enviar(
   }
 
   // Com clique: anúncio clique-para-WhatsApp, `business_messaging` + `ctwa_clid`.
-  // Sem clique: a pessoa veio de anúncio para a PÁGINA e a venda fechou no CRM.
-  // `business_messaging` sem `ctwa_clid` é recusado, e `website` exige dados do
-  // navegador que o CRM não tem — `system_generated` é a origem declarada para
-  // venda registrada em sistema, casada pelo telefone em hash.
+  // Sem clique: a pessoa veio de anúncio para a PÁGINA (ou do formulário) e a
+  // venda fechou no CRM. `business_messaging` sem `ctwa_clid` é recusado, e
+  // `website` exige user agent que o CRM não tem — `system_generated` continua
+  // sendo a origem declarada. `fbc`, `fbp` e o e-mail em hash entram no
+  // `user_data` quando existem; não trocam a origem do evento.
   const comClique = conversao.cliqueDeOrigem.trim() !== "";
   if (!comClique && !conversao.telefone) {
     return {
@@ -155,7 +156,14 @@ async function enviar(
 
   // Array de propósito: o formato aceita múltiplos valores por campo, e mandar
   // string crua onde ele espera lista é aceito com aviso e ignorado no match.
+  // `fbc`/`fbp` NÃO se hasheiam — a plataforma compara o cookie em claro.
+  // O e-mail segue a mesma normalização do telefone (trim + minúsculas) antes
+  // do SHA-256. Ausentes, as chaves não entram: o fio de quem não as tem
+  // continua igual.
   if (conversao.telefone) userData.ph = [hash(conversao.telefone)];
+  if (conversao.email) userData.em = [hash(conversao.email)];
+  if (conversao.fbc) userData.fbc = conversao.fbc;
+  if (conversao.fbp) userData.fbp = conversao.fbp;
 
   const customData: Record<string, unknown> = {};
   if (ehCompra && conversao.valorCentavos !== null) {
