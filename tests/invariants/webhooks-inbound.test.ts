@@ -234,6 +234,17 @@ function fakeAdminClient(): SupabaseClient {
             return { data: null, error: { message: (err as Error).message } };
           }
         }
+        if (name === "fn_estampar_origem_de_formulario") {
+          const p = params as { p_org: string; p_contact: string; p_metadata: unknown };
+          try {
+            sql(
+              `select public.fn_estampar_origem_de_formulario(${sqlString(p.p_org)}::uuid, ${sqlString(p.p_contact)}::uuid, ${sqlString(JSON.stringify(p.p_metadata ?? {}))}::jsonb);`,
+            );
+            return { data: null, error: null };
+          } catch (err) {
+            return { data: null, error: { message: (err as Error).message } };
+          }
+        }
         if (name !== "emit_event") {
           throw new Error(`fakeAdminClient: unsupported rpc ${name}`);
         }

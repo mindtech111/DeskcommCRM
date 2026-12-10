@@ -58621,6 +58621,43 @@ grant execute on function public.fn_atrito_metrics(uuid, timestamptz, timestampt
 
 notify pgrst, 'reload schema';
 
+-- ---- origem do formulário na conversão (migration 0703) ----
+-- O webhook de captação gravava utm_* e deixava o clique no card. A conversão
+-- lê o contato. Esta função faz o merge sem reescrever contacts.source e sem
+-- pisar numa origem de anúncio já carimbada. Entra ANTES da varredura de anon:
+-- é security definer e nasceria exposta a anon em quem atualiza.
+create or replace function public.fn_estampar_origem_de_formulario(
+  p_org uuid,
+  p_contact uuid,
+  p_metadata jsonb
+) returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if p_metadata is null or p_metadata = 'null'::jsonb or p_metadata = '{}'::jsonb then
+    return;
+  end if;
+
+  update public.contacts
+  set
+    source_metadata = coalesce(source_metadata, '{}'::jsonb) || p_metadata,
+    updated_at = now()
+  where id = p_contact
+    and organization_id = p_org
+    and source_metadata->>'ad_platform' is null;
+end;
+$$;
+
+comment on function public.fn_estampar_origem_de_formulario(uuid, uuid, jsonb) is
+  'Grava a origem de um lead de formulário no contato — só na primeira vez e só nesta organização. Merge de source_metadata, nunca reescreve contacts.source (um contato de WhatsApp continua WhatsApp). A guarda source_metadata->>''ad_platform'' is null é o primeiro toque: anúncio já carimbado não é substituído pelo formulário. security definer + revoke de anon/authenticated: só o backend chama isto.';
+
+revoke execute on function public.fn_estampar_origem_de_formulario(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_estampar_origem_de_formulario(uuid, uuid, jsonb) to service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
