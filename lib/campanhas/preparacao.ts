@@ -33,14 +33,20 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { FILTRO_VAZIO, filtroDeAudienciaSchema, type FiltroDeAudiencia } from "./audiencia";
-import { buscarCandidatos, contatosJaEmCampanha } from "./consulta-de-audiencia";
-import { hashDoEndereco, hashesExcluidos } from "./exclusoes";
 import {
-  classificarAudiencia,
-  contarExclusoes,
-  type CandidatoDaAudiencia,
-} from "./elegibilidade";
+  FILTRO_VAZIO,
+  embaralhar,
+  filtroDeAudienciaSchema,
+  type FiltroDeAudiencia,
+} from "./audiencia";
+import {
+  buscarCandidatos,
+  contatosComCampanhaRecente,
+  contatosComCompraRecente,
+  contatosJaEmCampanha,
+} from "./consulta-de-audiencia";
+import { hashDoEndereco, hashesExcluidos } from "./exclusoes";
+import { classificarAudiencia, contarExclusoes, type CandidatoDaAudiencia } from "./elegibilidade";
 import { renderizar } from "./renderizador";
 import type { MotivoDeExclusao } from "./tipos";
 
@@ -112,22 +118,53 @@ async function classificar(
     entrada.organizationId,
     entrada.campanhaId,
   );
+  const campanhaRecente =
+    entrada.filtro.min_dias_desde_ultima_campanha !== null
+      ? await contatosComCampanhaRecente(
+          admin,
+          entrada.organizationId,
+          entrada.filtro.min_dias_desde_ultima_campanha,
+          entrada.agora,
+        )
+      : undefined;
+  const compraRecente =
+    entrada.filtro.min_dias_desde_ultima_compra !== null
+      ? await contatosComCompraRecente(
+          admin,
+          entrada.organizationId,
+          entrada.filtro.min_dias_desde_ultima_compra,
+          entrada.agora,
+        )
+      : undefined;
   const suprimidos = await hashesExcluidos(admin, entrada.organizationId);
-  return {
-    linhas: classificarAudiencia(candidatos, {
-      excluidosAMao: new Set(entrada.filtro.excluir_contatos),
-      jaEmCampanha,
-      suprimidos,
-      hashDoEndereco,
-      // A saudação NÃO é resolvida aqui: ela é da hora do envio. O token fica no
-      // corpo congelado e o despacho o troca — ver `rodada.ts`.
-      renderizar: (c: CandidatoDaAudiencia) => {
-        const r = renderizar(entrada.corpo, { nome: c.nome, lead: c.lead, contato: c.contato });
-        return { texto: r.texto, faltando: r.faltando };
-      },
-    }),
-    truncado,
-  };
+  let linhas = classificarAudiencia(candidatos, {
+    excluidosAMao: new Set(entrada.filtro.excluir_contatos),
+    jaEmCampanha,
+    campanhaRecente,
+    compraRecente,
+    suprimidos,
+    hashDoEndereco,
+    // A saudação NÃO é resolvida aqui: ela é da hora do envio. O token fica no
+    // corpo congelado e o despacho o troca — ver `rodada.ts`.
+    renderizar: (c: CandidatoDaAudiencia) => {
+      const r = renderizar(entrada.corpo, { nome: c.nome, lead: c.lead, contato: c.contato });
+      return { texto: r.texto, faltando: r.faltando };
+    },
+  });
+  if (entrada.filtro.selecao_aleatoria) {
+    const elegiveis = embaralhar(linhas.filter((l) => l.elegivel));
+    const resto = linhas.filter((l) => !l.elegivel);
+    linhas = [...elegiveis, ...resto];
+  }
+  if (linhas.filter((l) => l.elegivel).length > entrada.filtro.limite) {
+    let vistos = 0;
+    linhas = linhas.filter((l) => {
+      if (!l.elegivel) return true;
+      vistos += 1;
+      return vistos <= entrada.filtro.limite;
+    });
+  }
+  return { linhas, truncado };
 }
 
 /**
@@ -147,7 +184,9 @@ export async function prepararCampanha(
 ): Promise<ResumoDoSnapshot> {
   const filtro = filtroDeAudienciaSchema.safeParse(entrada.filtro);
   if (!filtro.success) {
-    throw new Error(`Filtro de audiência inválido: ${filtro.error.issues[0]?.message ?? "sem critério"}`);
+    throw new Error(
+      `Filtro de audiência inválido: ${filtro.error.issues[0]?.message ?? "sem critério"}`,
+    );
   }
 
   const { linhas } = await classificar(admin, {

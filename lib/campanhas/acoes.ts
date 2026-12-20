@@ -47,6 +47,10 @@ export interface CampanhaCarregada {
   teto_diario: number | null;
   teto_horario: number | null;
   description: string | null;
+  meta_template_name: string | null;
+  meta_template_language: string | null;
+  meta_template_values: unknown;
+  daily_limit: number | null;
 }
 
 export type Recusa = { ok: false; codigo: ApiErrorCode; mensagem: string; status: number };
@@ -55,7 +59,8 @@ export type Desfecho<T = unknown> = ({ ok: true } & T) | Recusa;
 const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, scheduled_at, description, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario";
+  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "meta_template_name, meta_template_language, meta_template_values, daily_limit";
 
 export async function carregarCampanha(
   admin: SupabaseClient,
@@ -352,6 +357,10 @@ export async function duplicarAcao(
       janela_fim_hora: c.janela_fim_hora,
       teto_diario: c.teto_diario,
       teto_horario: c.teto_horario,
+      meta_template_name: c.meta_template_name,
+      meta_template_language: c.meta_template_language,
+      meta_template_values: c.meta_template_values,
+      daily_limit: c.daily_limit,
       created_by: autorId,
       // Nada de destinatário, resultado, agenda ou carimbo de execução: a cópia
       // é uma INTENÇÃO nova, e herdar números faria a tela mostrar entrega de

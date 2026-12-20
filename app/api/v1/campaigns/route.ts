@@ -65,7 +65,9 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (q.cursor) {
     const c = decodificarCursor(q.cursor);
     if (!c) return fail("invalid_cursor", t("Cursor inválido."), 400, { requestId });
-    query = query.or(`created_at.lt.${c.created_at},and(created_at.eq.${c.created_at},id.lt.${c.id})`);
+    query = query.or(
+      `created_at.lt.${c.created_at},and(created_at.eq.${c.created_at},id.lt.${c.id})`,
+    );
   }
 
   const { data, error } = await query;
@@ -144,6 +146,13 @@ export async function POST(req: NextRequest): Promise<Response> {
       janela_fim_hora: entrada.janela_fim_hora ?? null,
       teto_diario: entrada.teto_diario ?? null,
       teto_horario: entrada.teto_horario ?? null,
+      meta_template_name: entrada.meta_template_name ?? null,
+      meta_template_language:
+        entrada.meta_template_name && !entrada.meta_template_language
+          ? "pt_BR"
+          : (entrada.meta_template_language ?? null),
+      meta_template_values: entrada.meta_template_values ?? null,
+      daily_limit: entrada.daily_limit ?? entrada.audience_filter?.volume_diario ?? null,
       pipeline_id: entrada.pipeline_id ?? null,
       stage_id: entrada.stage_id ?? null,
       agent_id: entrada.agent_id ?? null,
@@ -182,7 +191,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     resourceType: "campaign",
     resourceId: criada.id,
     requestId,
-    metadata: { base_legal: entrada.base_legal, numeros: 1 + (entrada.channel_session_ids ?? []).length },
+    metadata: {
+      base_legal: entrada.base_legal,
+      numeros: 1 + (entrada.channel_session_ids ?? []).length,
+    },
   });
 
   return ok(data, { requestId, status: 201 });

@@ -50,6 +50,10 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   janela_fim_hora: number | null;
   teto_diario: number | null;
   teto_horario: number | null;
+  meta_template_name?: string | null;
+  meta_template_language?: string | null;
+  meta_template_values?: Record<string, unknown> | null;
+  daily_limit?: number | null;
 }
 
 export interface Destinatario {

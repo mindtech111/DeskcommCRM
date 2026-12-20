@@ -98,6 +98,10 @@ export interface ContextoDaClassificacao {
   excluidosAMao: ReadonlySet<string>;
   /** Contatos já comprometidos com outra campanha não concluída. */
   jaEmCampanha: ReadonlySet<string>;
+  /** Recebeu campanha há menos dias do que o filtro pede. */
+  campanhaRecente?: ReadonlySet<string>;
+  /** Tem negócio ganho mais recente do que o filtro pede. */
+  compraRecente?: ReadonlySet<string>;
   /**
    * Hashes da lista de exclusão da operação (migration 0376). Decisão de quem
    * opera, diferente do opt-out: aqui não se silencia o atendimento.
@@ -152,6 +156,14 @@ export function classificarAudiencia(
     }
     if (ctx.jaEmCampanha.has(candidato.contactId)) {
       excluir("ja_em_campanha");
+      continue;
+    }
+    if (ctx.campanhaRecente?.has(candidato.contactId)) {
+      excluir("campanha_recente");
+      continue;
+    }
+    if (ctx.compraRecente?.has(candidato.contactId)) {
+      excluir("compra_recente");
       continue;
     }
     const endereco = candidato.telefone!.trim();

@@ -26,11 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCriarCampanha, usePreviaDaAudiencia } from "@/hooks/campanhas/useCampanhas";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
-import {
-  useAgentesPublicados,
-  useEtapas,
-  useFunis,
-} from "@/hooks/campanhas/useDestinoDaCampanha";
+import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { VARIAVEIS_DA_CAMPANHA, DESCRICAO_DA_VARIAVEL } from "@/lib/campanhas/renderizador";
 
 export function NovaCampanha() {
@@ -47,6 +43,10 @@ export function NovaCampanha() {
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
+  const [minDiasCampanha, setMinDiasCampanha] = useState("");
+  const [minDiasCompra, setMinDiasCompra] = useState("");
+  const [selecaoAleatoria, setSelecaoAleatoria] = useState(false);
+  const [volumeDiario, setVolumeDiario] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
   const [intervalo, setIntervalo] = useState("");
@@ -74,8 +74,23 @@ export function NovaCampanha() {
       funis: funilDoPublico ? [funilDoPublico] : [],
       etapas: etapaDoPublico ? [etapaDoPublico] : [],
       limite: Number(limite) || 100,
+      min_dias_desde_ultima_campanha: minDiasCampanha === "" ? null : Number(minDiasCampanha),
+      min_dias_desde_ultima_compra: minDiasCompra === "" ? null : Number(minDiasCompra),
+      selecao_aleatoria: selecaoAleatoria,
+      volume_diario: volumeDiario ? Number(volumeDiario) : null,
     }),
-    [comAlgumaTag, semTags, semInteracao, funilDoPublico, etapaDoPublico, limite],
+    [
+      comAlgumaTag,
+      semTags,
+      semInteracao,
+      funilDoPublico,
+      etapaDoPublico,
+      limite,
+      minDiasCampanha,
+      minDiasCompra,
+      selecaoAleatoria,
+      volumeDiario,
+    ],
   );
 
   const temCriterio =
@@ -83,7 +98,9 @@ export function NovaCampanha() {
     filtro.sem_tags.length > 0 ||
     filtro.funis.length > 0 ||
     filtro.etapas.length > 0 ||
-    filtro.sem_interacao_ha_dias !== null;
+    filtro.sem_interacao_ha_dias !== null ||
+    filtro.min_dias_desde_ultima_campanha !== null ||
+    filtro.min_dias_desde_ultima_compra !== null;
 
   const podeSalvar =
     nome.trim() !== "" &&
@@ -100,6 +117,7 @@ export function NovaCampanha() {
       base_legal: baseLegal,
       lia_ref: liaRef.trim() || null,
       audience_filter: filtro,
+      daily_limit: volumeDiario ? Number(volumeDiario) : null,
       intervalo_segundos: intervalo ? Number(intervalo) : null,
       janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
       janela_fim_hora: janelaFim ? Number(janelaFim) : null,
@@ -232,7 +250,9 @@ export function NovaCampanha() {
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Público")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t("Escolha pelo menos um critério — uma lista sem recorte ninguém confere antes de apertar.")}
+          {t(
+            "Escolha pelo menos um critério — uma lista sem recorte ninguém confere antes de apertar.",
+          )}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -310,24 +330,59 @@ export function NovaCampanha() {
               onChange={(e) => setLimite(e.target.value)}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="min-dias-campanha">{t("Mínimo de dias desde a última campanha")}</Label>
+            <Input
+              id="min-dias-campanha"
+              type="number"
+              min={0}
+              value={minDiasCampanha}
+              onChange={(e) => setMinDiasCampanha(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="min-dias-compra">{t("Mínimo de dias desde a última compra")}</Label>
+            <Input
+              id="min-dias-compra"
+              type="number"
+              min={0}
+              value={minDiasCompra}
+              onChange={(e) => setMinDiasCompra(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="volume-diario">{t("Volume diário")}</Label>
+            <Input
+              id="volume-diario"
+              type="number"
+              min={1}
+              value={volumeDiario}
+              onChange={(e) => setVolumeDiario(e.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              id="selecao-aleatoria"
+              type="checkbox"
+              checked={selecaoAleatoria}
+              onChange={(e) => setSelecaoAleatoria(e.target.checked)}
+            />
+            {t("Seleção aleatória do público")}
+          </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() =>
-              previa.mutate({ audience_filter: filtro, message_body: texto })
-            }
+            onClick={() => previa.mutate({ audience_filter: filtro, message_body: texto })}
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
           {previa.data && (
             <p className="text-sm">
               <strong>{previa.data.elegiveis}</strong> {t("podem receber")}
-              {previa.data.excluidos > 0
-                ? ` · ${previa.data.excluidos} ${t("ficam de fora")}`
-                : ""}
+              {previa.data.excluidos > 0 ? ` · ${previa.data.excluidos} ${t("ficam de fora")}` : ""}
             </p>
           )}
         </div>
@@ -385,7 +440,9 @@ export function NovaCampanha() {
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t("Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.")}
+          {t(
+            "Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.",
+          )}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -443,7 +500,9 @@ export function NovaCampanha() {
             ))}
           </select>
           <p className="text-sm text-muted-foreground">
-            {t("Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.")}
+            {t(
+              "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.",
+            )}
           </p>
         </div>
       </Card>

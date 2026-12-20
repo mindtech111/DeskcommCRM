@@ -42,6 +42,12 @@ export interface EscopoDaGestao {
   orgId: string;
   sessionId: string;
   sessionRef: string;
+  /**
+   * Canal oficial: o espelho nasceu chaveado por WABA, e linhas antigas têm
+   * `channel_session_id` nulo. Sem isto o apagar não acharia o id do modelo
+   * para perguntar onde ele está em uso, nem tiraria a linha do espelho.
+   */
+  wabaId?: string | null;
 }
 
 /**
@@ -62,7 +68,11 @@ export async function usosDoModelo(
       .select("name, active_version_id, draft_graph")
       .eq("organization_id", orgId);
     if (error) throw new Error(`usos_fluxos: ${error.message}`);
-    const lista = (ponteiros ?? []) as { name: string; active_version_id: string | null; draft_graph: unknown }[];
+    const lista = (ponteiros ?? []) as {
+      name: string;
+      active_version_id: string | null;
+      draft_graph: unknown;
+    }[];
     const ativas = lista.map((p) => p.active_version_id).filter((v): v is string => !!v);
     const grafos = new Map<string, string>();
     if (ativas.length > 0) {
@@ -72,11 +82,16 @@ export async function usosDoModelo(
         .eq("organization_id", orgId)
         .in("id", ativas);
       if (ev) throw new Error(`usos_versoes: ${ev.message}`);
-      for (const v of (versoes ?? []) as { id: string; graph: unknown }[]) grafos.set(v.id, JSON.stringify(v.graph));
+      for (const v of (versoes ?? []) as { id: string; graph: unknown }[])
+        grafos.set(v.id, JSON.stringify(v.graph));
     }
     for (const p of lista) {
-      const textos = [JSON.stringify(p.draft_graph ?? null), p.active_version_id ? (grafos.get(p.active_version_id) ?? "") : ""];
-      if (alvo.ids.some((id) => textos.some((t) => t.includes(id)))) usos.push({ tipo: "fluxo", nome: p.name });
+      const textos = [
+        JSON.stringify(p.draft_graph ?? null),
+        p.active_version_id ? (grafos.get(p.active_version_id) ?? "") : "",
+      ];
+      if (alvo.ids.some((id) => textos.some((t) => t.includes(id))))
+        usos.push({ tipo: "fluxo", nome: p.name });
     }
   }
 
@@ -92,11 +107,20 @@ export async function usosDoModelo(
       .from("ai_agent_versions")
       .select("id, system_prompt")
       .eq("organization_id", orgId)
-      .in("id", publicados.map((a) => a.published_version_id));
+      .in(
+        "id",
+        publicados.map((a) => a.published_version_id),
+      );
     if (ev) throw new Error(`usos_prompts: ${ev.message}`);
-    const prompt = new Map(((versoes ?? []) as { id: string; system_prompt: string | null }[]).map((v) => [v.id, v.system_prompt ?? ""]));
+    const prompt = new Map(
+      ((versoes ?? []) as { id: string; system_prompt: string | null }[]).map((v) => [
+        v.id,
+        v.system_prompt ?? "",
+      ]),
+    );
     for (const a of publicados) {
-      if ((prompt.get(a.published_version_id) ?? "").includes(alvo.name)) usos.push({ tipo: "agente", nome: a.name });
+      if ((prompt.get(a.published_version_id) ?? "").includes(alvo.name))
+        usos.push({ tipo: "agente", nome: a.name });
     }
   }
   return usos;
@@ -128,13 +152,16 @@ export async function executarGestao(
     return { ok: true, acao: "editar" };
   }
 
-  const { data: linhas, error } = await admin
+  let consulta = admin
     .from("meta_templates")
     .select("id")
     .eq("organization_id", escopo.orgId)
-    .eq("channel_session_id", escopo.sessionId)
     .eq("name", corpo.name)
     .eq("language", corpo.language);
+  consulta = escopo.wabaId
+    ? consulta.eq("waba_id", escopo.wabaId)
+    : consulta.eq("channel_session_id", escopo.sessionId);
+  const { data: linhas, error } = await consulta;
   if (error) throw new Error(`modelo_espelho: ${error.message}`);
   const ids = ((linhas ?? []) as { id: string }[]).map((l) => l.id);
 
@@ -152,13 +179,16 @@ export async function executarGestao(
   // O sincronizar só ACRESCENTA modelos desta conta (ausência na lista pode ser
   // erro transitório); o apagado sai do espelho aqui, porque aqui sabemos que
   // ele deixou de existir.
-  const { error: ed } = await admin
+  let apagar = admin
     .from("meta_templates")
     .delete()
     .eq("organization_id", escopo.orgId)
-    .eq("channel_session_id", escopo.sessionId)
     .eq("name", corpo.name)
     .eq("language", corpo.language);
+  apagar = escopo.wabaId
+    ? apagar.eq("waba_id", escopo.wabaId)
+    : apagar.eq("channel_session_id", escopo.sessionId);
+  const { error: ed } = await apagar;
   if (ed) throw new Error(`modelo_espelho_apagar: ${ed.message}`);
   return { ok: true, acao: "apagar" };
 }
