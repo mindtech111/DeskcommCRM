@@ -16592,6 +16592,22 @@ export const DICIONARIO: Traducoes = {
   "Há um telefone que não consegui ler. Use DDD e número.": {
     es: "Hay un teléfono que no pude leer. Usa el código de área y el número.",
   },
+  "Mínimo de dias desde a última campanha": { es: "Mínimo de días desde la última campaña" },
+  "Mínimo de dias desde a última compra": { es: "Mínimo de días desde la última compra" },
+  "Volume diário": { es: "Volumen diario" },
+  "Seleção aleatória do público": { es: "Selección aleatoria del público" },
+  "Recebeu outra campanha há pouco tempo": { es: "Recibió otra campaña hace poco" },
+  "Comprou há pouco tempo": { es: "Compró hace poco" },
+  "Crie o modelo aqui ou no Gerenciador do WhatsApp e clique em": {
+    es: "Crea la plantilla aquí o en el Administrador de WhatsApp y haz clic en",
+  },
+  "Corpo do modelo": { es: "Cuerpo de la plantilla" },
+  "Salvar edição": { es: "Guardar edición" },
+  "Modelo criado e enviado para revisão.": { es: "Plantilla creada y enviada a revisión." },
+  "Apagar este modelo da conta oficial?": { es: "¿Eliminar esta plantilla de la cuenta oficial?" },
+  "Este modelo está em uso. Apagar assim mesmo?": {
+    es: "Esta plantilla está en uso. ¿Eliminarla de todos modos?",
+  },
 };
 
 

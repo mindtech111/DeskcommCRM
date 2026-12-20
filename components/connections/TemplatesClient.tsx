@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  useGerirTemplateOficial,
   useSaveTemplateValues,
   useSyncTemplates,
   useTemplates,
@@ -14,6 +15,11 @@ import {
   type TemplateSlotView,
   type TemplateView,
 } from "@/hooks/channels/useTemplates";
+import {
+  IDIOMAS_DA_DEFINICAO,
+  lerConteudo,
+  montarComponents,
+} from "@/lib/channels/template-conteudo";
 import { useT } from "@/hooks/i18n/useT";
 
 /** Só APPROVED pode ser disparado — o resto é informação, não opção. */
@@ -38,10 +44,10 @@ function Preview({ preview }: { preview: TemplatePreview }) {
   const partes = preview.text.split(/(\{\{\w+\}\})/g);
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+      <span className="text-xs tracking-wide text-muted-foreground uppercase">
         {t(preview.onde)}
       </span>
-      <p className="whitespace-pre-wrap text-sm leading-relaxed">
+      <p className="text-sm leading-relaxed whitespace-pre-wrap">
         {partes.map((parte, i) =>
           /^\{\{\w+\}\}$/.test(parte) ? (
             <span
@@ -96,7 +102,7 @@ function LinkDaMidia({ tpl, slot }: { tpl: TemplateView; slot: TemplateSlotView 
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs uppercase tracking-wide text-muted-foreground">
+      <label htmlFor={id} className="text-xs tracking-wide text-muted-foreground uppercase">
         {t(slot.onde)} · {slot.expects}
       </label>
       <div className="flex gap-2">
@@ -131,7 +137,9 @@ function LinkDaMidia({ tpl, slot }: { tpl: TemplateView; slot: TemplateSlotView 
         <span className="text-xs text-muted-foreground">
           {salvo
             ? t("Link salvo: o painel do modelo na conversa já vem preenchido com ele.")
-            : t("Link público (https) do arquivo. Salvo aqui, o painel do modelo na conversa já vem preenchido.")}
+            : t(
+                "Link público (https) do arquivo. Salvo aqui, o painel do modelo na conversa já vem preenchido.",
+              )}
         </span>
       )}
     </div>
@@ -142,9 +150,76 @@ export function TemplatesClient() {
   const t = useT();
   const { data, isPending } = useTemplates();
   const sync = useSyncTemplates();
+  const gerir = useGerirTemplateOficial();
+  const [criando, setCriando] = useState(false);
+  const [editando, setEditando] = useState<{ name: string; language: string } | null>(null);
+  const [nome, setNome] = useState("");
+  const [idioma, setIdioma] = useState("pt_BR");
+  const [categoria, setCategoria] = useState("UTILITY");
+  const [corpo, setCorpo] = useState("");
 
   const waba = data?.data.waba ?? null;
   const templates = data?.data.templates ?? null;
+
+  function limparFormulario() {
+    setCriando(false);
+    setEditando(null);
+    setNome("");
+    setIdioma("pt_BR");
+    setCategoria("UTILITY");
+    setCorpo("");
+  }
+
+  async function salvarModelo() {
+    const components = montarComponents({
+      body: corpo,
+      exemplos: [],
+    });
+    if (editando) {
+      await gerir.mutateAsync({
+        acao: "editar",
+        name: editando.name,
+        language: editando.language,
+        components,
+      });
+      toast.success(t("Modelo atualizado e enviado para revisão."));
+    } else {
+      await gerir.mutateAsync({
+        acao: "criar",
+        name: nome.trim(),
+        language: idioma,
+        category: categoria,
+        components,
+      });
+      toast.success(t("Modelo criado e enviado para revisão."));
+    }
+    limparFormulario();
+  }
+
+  async function apagarModelo(tpl: TemplateView) {
+    if (!window.confirm(t("Apagar este modelo da conta oficial?"))) return;
+    try {
+      await gerir.mutateAsync({
+        acao: "apagar",
+        name: tpl.name,
+        language: tpl.language,
+        confirmado: false,
+      });
+      toast.success(t("Modelo apagado."));
+    } catch (e) {
+      const codigo =
+        e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
+      if (codigo !== "template_in_use") return;
+      if (!window.confirm(t("Este modelo está em uso. Apagar assim mesmo?"))) return;
+      await gerir.mutateAsync({
+        acao: "apagar",
+        name: tpl.name,
+        language: tpl.language,
+        confirmado: true,
+      });
+      toast.success(t("Modelo apagado."));
+    }
+  }
 
   async function sincronizar() {
     const res = await sync.mutateAsync();
@@ -165,7 +240,9 @@ export function TemplatesClient() {
       <Card className="p-6">
         <h2 className="font-medium">{t("Canal oficial não conectado")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("Os templates vivem na sua conta do WhatsApp Business (Meta) — esta tela é um espelho deles. Conecte o canal oficial em")}{" "}
+          {t(
+            "Os templates vivem na sua conta do WhatsApp Business (Meta) — esta tela é um espelho deles. Conecte o canal oficial em",
+          )}{" "}
           <strong>{t("Conexões WhatsApp")}</strong> {t("para começar a sincronizar.")}
         </p>
       </Card>
@@ -179,16 +256,82 @@ export function TemplatesClient() {
           {t("Espelho da conta")} <span className="font-mono text-xs">{waba}</span> ·{" "}
           {templates.length} {t("template(s)")}
         </p>
-        <Button onClick={sincronizar} disabled={sync.isPending} data-testid="btn-sync">
-          {sync.isPending ? t("Sincronizando…") : t("Sincronizar com a Meta")}
-        </Button>
+        <div className="flex gap-2">
+          <Button onClick={sincronizar} disabled={sync.isPending} data-testid="btn-sync">
+            {sync.isPending ? t("Sincronizando…") : t("Sincronizar com a Meta")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => (criando ? limparFormulario() : setCriando(true))}
+            data-testid="btn-criar-modelo"
+          >
+            {criando ? t("Cancelar") : t("Criar modelo")}
+          </Button>
+        </div>
       </div>
+
+      {criando ? (
+        <Card className="flex flex-col gap-3 p-4" data-testid="form-modelo-oficial">
+          <div className="flex flex-wrap gap-2">
+            <Input
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="nome_do_modelo"
+              aria-label={t("Nome do modelo")}
+              disabled={!!editando}
+            />
+            <select
+              value={idioma}
+              onChange={(e) => setIdioma(e.target.value)}
+              aria-label={t("Idioma")}
+              disabled={!!editando}
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              {IDIOMAS_DA_DEFINICAO.map((i) => (
+                <option key={i.codigo} value={i.codigo}>
+                  {t(i.rotulo)} ({i.codigo})
+                </option>
+              ))}
+            </select>
+            <select
+              value={categoria}
+              onChange={(e) => setCategoria(e.target.value)}
+              aria-label={t("Categoria")}
+              disabled={!!editando}
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="UTILITY">
+                {t("Utilidade — aviso de pedido, agendamento, cobrança")}
+              </option>
+              <option value="MARKETING">
+                {t("Marketing — promoção, novidade, reengajamento")}
+              </option>
+              <option value="AUTHENTICATION">{t("Autenticação — código de verificação")}</option>
+            </select>
+          </div>
+          <textarea
+            value={corpo}
+            onChange={(e) => setCorpo(e.target.value)}
+            aria-label={t("Corpo do modelo")}
+            rows={4}
+            className="rounded-md border border-input bg-background px-2 py-1 text-sm"
+          />
+          <Button
+            type="button"
+            onClick={salvarModelo}
+            disabled={gerir.isPending || corpo.trim() === "" || (!editando && nome.trim() === "")}
+          >
+            {editando ? t("Salvar edição") : t("Enviar para revisão")}
+          </Button>
+        </Card>
+      ) : null}
 
       {templates.length === 0 ? (
         <Card className="p-6">
           <h2 className="font-medium">{t("Nenhum template ainda")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t("Crie templates no Gerenciador do WhatsApp e clique em")}{" "}
+            {t("Crie o modelo aqui ou no Gerenciador do WhatsApp e clique em")}{" "}
             <strong>{t("Sincronizar com a Meta")}</strong>.{" "}
             {t("Só templates aprovados podem ser enviados fora da janela de 24 horas.")}
           </p>
@@ -213,6 +356,24 @@ export function TemplatesClient() {
                     ? t("sem parâmetros")
                     : `${tpl.slots.length} ${t("parâmetro(s)")}`}
                 </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditando({ name: tpl.name, language: tpl.language });
+                    setNome(tpl.name);
+                    setIdioma(tpl.language);
+                    setCategoria(tpl.category ?? "UTILITY");
+                    setCorpo(lerConteudo(tpl.components ?? []).body ?? "");
+                    setCriando(true);
+                  }}
+                >
+                  {t("Editar")}
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => apagarModelo(tpl)}>
+                  {t("Apagar")}
+                </Button>
               </div>
 
               {tpl.rejectedReason ? (
@@ -243,7 +404,7 @@ export function TemplatesClient() {
                         />
                       ) : (
                         <div key={`m:${s.onde}:${i}`} className="flex flex-col gap-0.5">
-                          <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                          <span className="text-xs tracking-wide text-muted-foreground uppercase">
                             {t(s.onde)} · {s.expects}
                           </span>
                           <span className="text-sm text-muted-foreground">

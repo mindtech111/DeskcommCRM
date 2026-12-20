@@ -72,7 +72,8 @@ interface LinhaDeContato {
 }
 
 /** As colunas de sempre, mais os campos personalizados quando o TEXTO os usa. */
-const COLUNAS_DO_CONTATO = "id, name, display_name, phone_number, is_blocked, is_personal, is_anonymized, consent";
+const COLUNAS_DO_CONTATO =
+  "id, name, display_name, phone_number, is_blocked, is_personal, is_anonymized, consent";
 
 /**
  * Os candidatos do recorte, e o recibo de truncamento.
@@ -115,7 +116,8 @@ export async function buscarCandidatos(
         .order("id", { ascending: true });
       if (filtro.funis.length > 0) consulta = consulta.in("pipeline_id", filtro.funis);
       if (filtro.etapas.length > 0) consulta = consulta.in("stage_id", filtro.etapas);
-      if (filtro.responsaveis.length > 0) consulta = consulta.in("owner_user_id", filtro.responsaveis);
+      if (filtro.responsaveis.length > 0)
+        consulta = consulta.in("owner_user_id", filtro.responsaveis);
       if (filtro.situacoes_do_negocio.length > 0) {
         consulta = consulta.in("status", filtro.situacoes_do_negocio);
       }
@@ -144,7 +146,12 @@ export async function buscarCandidatos(
         linhasDeNegocio.length = TETO_DE_IDS_DE_NEGOCIO;
         const ultimaDoTeto = linhasDeNegocio[linhasDeNegocio.length - 1]!;
         const { data: sobra, error: erroSobra } = await consultaDeNegocios()
-          .or(filtroDepoisDoCursor({ created_at: ultimaDoTeto.created_at, id: ultimaDoTeto.id }, "asc"))
+          .or(
+            filtroDepoisDoCursor(
+              { created_at: ultimaDoTeto.created_at, id: ultimaDoTeto.id },
+              "asc",
+            ),
+          )
           .limit(1);
         if (erroSobra) throw new Error(`audiência: negócios — ${erroSobra.message}`);
         truncado = (sobra ?? []).length > 0;
@@ -179,8 +186,10 @@ export async function buscarCandidatos(
       .is("is_merged_into", null)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true });
-    if (filtro.com_todas_tags.length > 0) consulta = consulta.contains("tags", filtro.com_todas_tags);
-    if (filtro.com_alguma_tag.length > 0) consulta = consulta.overlaps("tags", filtro.com_alguma_tag);
+    if (filtro.com_todas_tags.length > 0)
+      consulta = consulta.contains("tags", filtro.com_todas_tags);
+    if (filtro.com_alguma_tag.length > 0)
+      consulta = consulta.overlaps("tags", filtro.com_alguma_tag);
     if (filtro.sem_tags.length > 0) {
       consulta = consulta.not("tags", "ov", `{${filtro.sem_tags.map(citar).join(",")}}`);
     }
@@ -246,10 +255,14 @@ export async function buscarCandidatos(
       }
       cursorContatos = novo;
       for (const l of pagina) if (!excluidos.has(l.id)) linhas.push(l);
-      if (linhas.length >= filtro.limite) break;
+      // Com sorteio, o corte pelo teto vem DEPOIS de embaralhar: parar aqui
+      // escolheria sempre os cadastros mais antigos, e o sorteio mentiria.
+      const tetoDaLeitura = filtro.selecao_aleatoria ? 5000 : filtro.limite;
+      if (linhas.length >= tetoDaLeitura) break;
     }
   }
-  if (linhas.length > filtro.limite) linhas = linhas.slice(0, filtro.limite);
+  const tetoDoRecorte = filtro.selecao_aleatoria ? 5000 : filtro.limite;
+  if (linhas.length > tetoDoRecorte) linhas = linhas.slice(0, tetoDoRecorte);
 
   // ─── Os incluídos à mão ───
   // Entram mesmo fora do recorte, e por isso vêm em consulta própria; os vetos
@@ -281,7 +294,11 @@ export async function buscarCandidatos(
   // devolve "o mais novo de cada contato", então a ordem decrescente resolve —
   // o primeiro visto de cada contato é o negócio mais recente dele.
   const leads = camposDoTexto.lead
-    ? await leadsMaisRecentes(admin, organizationId, linhas.map((l) => l.id))
+    ? await leadsMaisRecentes(
+        admin,
+        organizationId,
+        linhas.map((l) => l.id),
+      )
     : null;
 
   return {
@@ -405,7 +422,6 @@ function mapaDeJson(valor: unknown): CamposPersonalizados | null {
   return valor as CamposPersonalizados;
 }
 
-
 /**
  * Quem já está em campanha VIVA desta organização.
  *
@@ -436,6 +452,91 @@ export async function contatosJaEmCampanha(
     .in("campaign_id", ids);
   if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
   return new Set((data ?? []).map((r) => (r as { contact_id: string }).contact_id));
+}
+
+/**
+ * Contatos que receberam campanha nesta organização dentro da janela.
+ * `sent_at` nulo não conta: a mensagem ainda não saiu.
+ */
+export async function contatosComCampanhaRecente(
+  admin: SupabaseClient,
+  organizationId: string,
+  dias: number,
+  agora: Date,
+): Promise<Set<string>> {
+  const limite = new Date(agora.getTime() - dias * 86_400_000).toISOString();
+  const ids = new Set<string>();
+  let cursor: { sent_at: string; id: string } | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("campaign_recipients")
+      .select("id, contact_id, sent_at")
+      .eq("organization_id", organizationId)
+      .not("sent_at", "is", null)
+      .gte("sent_at", limite)
+      .order("sent_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (cursor) {
+      consulta = consulta.or(
+        `sent_at.gt.${cursor.sent_at},and(sent_at.eq.${cursor.sent_at},id.gt.${cursor.id})`,
+      );
+    }
+    const { data, error } = await consulta;
+    if (error) throw new Error(`audiência: campanha recente — ${error.message}`);
+    const lidas = (data ?? []) as Array<{ id: string; contact_id: string; sent_at: string }>;
+    if (lidas.length === 0) break;
+    const ultima = lidas[lidas.length - 1]!;
+    cursor = { sent_at: ultima.sent_at, id: ultima.id };
+    for (const linha of lidas) ids.add(linha.contact_id);
+  }
+  return ids;
+}
+
+/**
+ * Contatos cujo último ganho (`status = 'won'`, `closed_at`) caiu dentro da
+ * janela. Quem nunca comprou não aparece aqui — e por isso entra no recorte.
+ */
+export async function contatosComCompraRecente(
+  admin: SupabaseClient,
+  organizationId: string,
+  dias: number,
+  agora: Date,
+): Promise<Set<string>> {
+  const limite = new Date(agora.getTime() - dias * 86_400_000).toISOString();
+  const ids = new Set<string>();
+  let cursor: CursorDeLeitura | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("crm_leads")
+      .select("id, contact_id, created_at, closed_at")
+      .eq("organization_id", organizationId)
+      .eq("status", "won")
+      .not("contact_id", "is", null)
+      .not("closed_at", "is", null)
+      .gte("closed_at", limite)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (cursor) consulta = consulta.or(filtroDepoisDoCursor(cursor, "asc"));
+    const { data, error } = await consulta;
+    if (error) throw new Error(`audiência: compra recente — ${error.message}`);
+    const lidas = (data ?? []) as Array<{
+      id: string;
+      contact_id: string;
+      created_at: string;
+      closed_at: string;
+    }>;
+    if (lidas.length === 0) break;
+    const ultima = lidas[lidas.length - 1]!;
+    const novo = { created_at: ultima.created_at, id: ultima.id };
+    if (cursor && !avancou(cursor, novo, "asc")) {
+      throw new Error("audiência: audiencia_page_did_not_advance");
+    }
+    cursor = novo;
+    for (const linha of lidas) ids.add(linha.contact_id);
+  }
+  return ids;
 }
 
 function ordinal(a: string, b: string): number {

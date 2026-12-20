@@ -26,7 +26,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useCampanha, useEditarCampanha, usePreviaDaAudiencia } from "@/hooks/campanhas/useCampanhas";
+import {
+  useCampanha,
+  useEditarCampanha,
+  usePreviaDaAudiencia,
+} from "@/hooks/campanhas/useCampanhas";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
@@ -47,6 +51,10 @@ export function EditarCampanha({ id }: { id: string }) {
   const [comAlgumaTag, setComAlgumaTag] = useState("");
   const [semTags, setSemTags] = useState("");
   const [semInteracao, setSemInteracao] = useState("");
+  const [minDiasCampanha, setMinDiasCampanha] = useState("");
+  const [minDiasCompra, setMinDiasCompra] = useState("");
+  const [selecaoAleatoria, setSelecaoAleatoria] = useState(false);
+  const [volumeDiario, setVolumeDiario] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
   const [funil, setFunil] = useState("");
@@ -71,6 +79,20 @@ export function EditarCampanha({ id }: { id: string }) {
     setComAlgumaTag(juntar(f.com_alguma_tag));
     setSemTags(juntar(f.sem_tags));
     setSemInteracao(f.sem_interacao_ha_dias == null ? "" : String(f.sem_interacao_ha_dias));
+    setMinDiasCampanha(
+      f.min_dias_desde_ultima_campanha == null ? "" : String(f.min_dias_desde_ultima_campanha),
+    );
+    setMinDiasCompra(
+      f.min_dias_desde_ultima_compra == null ? "" : String(f.min_dias_desde_ultima_compra),
+    );
+    setSelecaoAleatoria(f.selecao_aleatoria === true);
+    setVolumeDiario(
+      f.volume_diario == null
+        ? c.daily_limit == null
+          ? ""
+          : String(c.daily_limit)
+        : String(f.volume_diario),
+    );
     setLimite(f.limite == null ? "100" : String(f.limite));
     setTexto(c.message_body ?? "");
     setFunil(c.pipeline_id ?? "");
@@ -85,14 +107,29 @@ export function EditarCampanha({ id }: { id: string }) {
       sem_tags: listar(semTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
       limite: Number(limite) || 100,
+      min_dias_desde_ultima_campanha: minDiasCampanha === "" ? null : Number(minDiasCampanha),
+      min_dias_desde_ultima_compra: minDiasCompra === "" ? null : Number(minDiasCompra),
+      selecao_aleatoria: selecaoAleatoria,
+      volume_diario: volumeDiario ? Number(volumeDiario) : null,
     }),
-    [comAlgumaTag, semTags, semInteracao, limite],
+    [
+      comAlgumaTag,
+      semTags,
+      semInteracao,
+      limite,
+      minDiasCampanha,
+      minDiasCompra,
+      selecaoAleatoria,
+      volumeDiario,
+    ],
   );
 
   const temCriterio =
     filtro.com_alguma_tag.length > 0 ||
     filtro.sem_tags.length > 0 ||
-    filtro.sem_interacao_ha_dias !== null;
+    filtro.sem_interacao_ha_dias !== null ||
+    filtro.min_dias_desde_ultima_campanha !== null ||
+    filtro.min_dias_desde_ultima_compra !== null;
 
   if (campanha.isLoading || !carregado) {
     return (
@@ -242,13 +279,56 @@ export function EditarCampanha({ id }: { id: string }) {
               onChange={(e) => setLimite(e.target.value)}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="e-min-dias-campanha">
+              {t("Mínimo de dias desde a última campanha")}
+            </Label>
+            <Input
+              id="e-min-dias-campanha"
+              type="number"
+              min={0}
+              value={minDiasCampanha}
+              onChange={(e) => setMinDiasCampanha(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="e-min-dias-compra">{t("Mínimo de dias desde a última compra")}</Label>
+            <Input
+              id="e-min-dias-compra"
+              type="number"
+              min={0}
+              value={minDiasCompra}
+              onChange={(e) => setMinDiasCompra(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="e-volume-diario">{t("Volume diário")}</Label>
+            <Input
+              id="e-volume-diario"
+              type="number"
+              min={1}
+              value={volumeDiario}
+              onChange={(e) => setVolumeDiario(e.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              id="e-selecao-aleatoria"
+              type="checkbox"
+              checked={selecaoAleatoria}
+              onChange={(e) => setSelecaoAleatoria(e.target.checked)}
+            />
+            {t("Seleção aleatória do público")}
+          </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() => previa.mutate({ audience_filter: filtro, message_body: texto, campaign_id: id })}
+            onClick={() =>
+              previa.mutate({ audience_filter: filtro, message_body: texto, campaign_id: id })
+            }
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>
@@ -271,7 +351,9 @@ export function EditarCampanha({ id }: { id: string }) {
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Quem responder")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t("Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.")}
+          {t(
+            "Em branco, tudo segue como hoje: o card nasce no funil do número e quem atende é o agente publicado nele.",
+          )}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -369,6 +451,7 @@ export function EditarCampanha({ id }: { id: string }) {
               base_legal: baseLegal,
               lia_ref: liaRef.trim() || null,
               audience_filter: filtro,
+              daily_limit: volumeDiario ? Number(volumeDiario) : null,
               pipeline_id: funil || null,
               stage_id: etapa || null,
               agent_id: agente || null,

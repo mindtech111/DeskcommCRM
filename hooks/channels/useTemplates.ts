@@ -34,6 +34,7 @@ export interface TemplateView {
   previews: TemplatePreview[];
   /** Links de mídia salvos no modelo — o painel da janela fechada pré-preenche com eles. */
   savedValues: Record<string, string>;
+  components?: unknown[];
 }
 
 export interface TemplatesPayload {
@@ -74,6 +75,19 @@ export function useSyncTemplates() {
  * chave: sem isso o link salvo aqui só apareceria na conversa depois do
  * `staleTime`.
  */
+export function useGerirTemplateOficial() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (corpo: Record<string, unknown>) =>
+      apiClient.post<{ data: unknown }>("/api/v1/channels/templates", corpo),
+    onError: showApiError,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["channel-templates"] });
+      qc.invalidateQueries({ queryKey: ["templates-da-conversa"] });
+    },
+  });
+}
+
 export function useSaveTemplateValues() {
   const qc = useQueryClient();
   return useMutation({

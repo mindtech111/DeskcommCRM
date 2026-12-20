@@ -29,7 +29,8 @@ const COLUNAS =
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
   "cancelled_at, failure_code, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
-  "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by";
+  "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, created_at, created_by, " +
+  "meta_template_name, meta_template_language, meta_template_values, daily_limit";
 
 export async function GET(
   _req: NextRequest,
@@ -48,7 +49,8 @@ export async function GET(
     .eq("organization_id", authz.org.orgId)
     .eq("id", id)
     .maybeSingle();
-  if (!data) return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
+  if (!data)
+    return fail("campanha_nao_encontrada", t("Campanha não encontrada."), 404, { requestId });
 
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
@@ -122,7 +124,9 @@ export async function PATCH(
   if (mexeEmConteudo && !ehEditavel(campanha.status)) {
     return fail(
       "campanha_nao_editavel",
-      t("Só um rascunho aceita mudar o texto e o público. O ritmo você pode ajustar a qualquer momento."),
+      t(
+        "Só um rascunho aceita mudar o texto e o público. O ritmo você pode ajustar a qualquer momento.",
+      ),
       409,
       { requestId },
     );
@@ -154,8 +158,22 @@ export async function PATCH(
     "pipeline_id",
     "stage_id",
     "agent_id",
+    "meta_template_name",
+    "meta_template_language",
+    "meta_template_values",
+    "daily_limit",
   ] as const) {
     if (entrada[campo] !== undefined) mudanca[campo] = entrada[campo];
+  }
+  if (entrada.daily_limit === undefined && entrada.audience_filter?.volume_diario !== undefined) {
+    mudanca.daily_limit = entrada.audience_filter.volume_diario;
+  }
+  if (
+    entrada.meta_template_name &&
+    entrada.meta_template_language === undefined &&
+    !campanha.meta_template_language
+  ) {
+    mudanca.meta_template_language = "pt_BR";
   }
   if (entrada.base_legal !== undefined) mudanca.base_legal = entrada.base_legal;
   if (entrada.lia_ref !== undefined) mudanca.lia_ref = entrada.lia_ref;
@@ -222,5 +240,8 @@ export async function PATCH(
 
   // Editar rascunho NÃO audita: nada saiu dele, e auditar cada tecla encheria o
   // log com o que não tem consequência. Quem audita são as mudanças de estado.
-  return ok({ ...(data as object), channel_session_ids: await lerPoolExtra(supabase, authz.org.orgId, id) }, { requestId });
+  return ok(
+    { ...(data as object), channel_session_ids: await lerPoolExtra(supabase, authz.org.orgId, id) },
+    { requestId },
+  );
 }

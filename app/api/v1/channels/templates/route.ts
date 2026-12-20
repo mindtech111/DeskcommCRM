@@ -1,7 +1,7 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/channels/templates — o espelho local + o CONTRATO derivado de cada um.
- * POST /api/v1/channels/templates — força um sync com a Graph API.
+ * POST /api/v1/channels/templates — sync, ou criar/editar/apagar um modelo na Meta.
  * PATCH /api/v1/channels/templates — salva (ou esquece) o link da mídia de um modelo.
  *
  * O contrato vai derivado no payload, e não guardado no banco, de propósito: guardar
@@ -13,9 +13,18 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { getAdapter } from "@/lib/channels";
+import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
+import {
+  acaoApagarSchema,
+  acaoEditarSchema,
+  executarGestao,
+} from "@/lib/channels/gestao-de-modelos";
 import { resolveMetaCreds } from "@/lib/channels/meta/credentials";
 import { metaSessionForOrg } from "@/lib/channels/meta/session";
 import { normalizeRejectedReason } from "@/lib/channels/meta/webhook";
@@ -24,6 +33,19 @@ import { slotKey } from "@/lib/channels/meta/build-components";
 import { syncTemplates } from "@/lib/channels/meta/template-sync";
 import { mesclarValoresSalvos } from "@/lib/channels/meta/valores-salvos";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+const corpoDeGestaoSchema = z.discriminatedUnion("acao", [
+  z.object({ acao: z.literal("sincronizar") }),
+  z.object({
+    acao: z.literal("criar"),
+    name: z.string().trim().min(1).max(512),
+    language: z.string().trim().min(2).max(15),
+    category: z.enum(["AUTHENTICATION", "MARKETING", "UTILITY"]).default("UTILITY"),
+    components: z.array(z.record(z.string(), z.unknown())).min(1).max(10),
+  }),
+  acaoEditarSchema,
+  acaoApagarSchema,
+]);
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -93,7 +115,7 @@ function textPreviews(components: unknown): Array<{ onde: string; text: string }
 }
 
 type OrgGate =
-  | { autorizado: true; orgId: string }
+  | { autorizado: true; orgId: string; userId: string }
   | { autorizado: false; resposta: NextResponse };
 
 /**
@@ -113,7 +135,7 @@ type OrgGate =
 async function orgOrFail(requestId: string, papel: "agent" | "admin"): Promise<OrgGate> {
   const authz = await requireRole(papel, { requestId, resource: "channels_templates" });
   if (!authz.ok) return { autorizado: false, resposta: authz.response };
-  return { autorizado: true, orgId: authz.org.orgId };
+  return { autorizado: true, orgId: authz.org.orgId, userId: authz.user.id };
 }
 
 export async function GET(): Promise<NextResponse> {
@@ -172,7 +194,11 @@ export async function GET(): Promise<NextResponse> {
       // Filtrado pelo contrato de HOJE: link salvo para um cabeçalho que deixou
       // de ser mídia não pode pré-preencher nada.
       savedValues: (() => {
-        const r = mesclarValoresSalvos(contrato, (row.saved_values ?? {}) as Record<string, unknown>, {});
+        const r = mesclarValoresSalvos(
+          contrato,
+          (row.saved_values ?? {}) as Record<string, unknown>,
+          {},
+        );
         return r.ok ? r.valores : {};
       })(),
     };
@@ -187,7 +213,7 @@ export async function GET(): Promise<NextResponse> {
   });
 }
 
-export async function POST(_req: NextRequest): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<NextResponse> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -198,6 +224,90 @@ export async function POST(_req: NextRequest): Promise<NextResponse> {
   const sessao = await metaSessionForOrg(r.orgId);
   if (!sessao?.wabaId) {
     return fail("invalid_request", "no_meta_channel", 400, { requestId });
+  }
+
+  const bruto = await req.json().catch(() => null);
+  const acao =
+    bruto && typeof bruto === "object" && bruto !== null && "acao" in bruto
+      ? corpoDeGestaoSchema.safeParse(bruto)
+      : null;
+  if (acao && !acao.success) {
+    return fail("validation_failed", "Faltam nome, idioma ou conteúdo.", 422, { requestId });
+  }
+
+  if (acao?.success && acao.data.acao !== "sincronizar") {
+    const adapter = getAdapter(CHANNEL_PROVIDER_META);
+    if (!adapter.templates) {
+      return fail("not_implemented", "Este canal não gerencia definições.", 501, { requestId });
+    }
+    const sessionRef = sessao.phoneNumberId ?? "";
+    if (!sessionRef) {
+      return fail("invalid_request", "no_meta_channel", 400, { requestId });
+    }
+    try {
+      if (acao.data.acao === "editar" || acao.data.acao === "apagar") {
+        const gestao = await executarGestao(
+          adapter.templates,
+          createAdminClient(),
+          {
+            orgId: r.orgId,
+            sessionId: sessao.id,
+            sessionRef,
+            wabaId: sessao.wabaId,
+          },
+          acao.data,
+        );
+        if (!gestao.ok) {
+          return fail(
+            "template_in_use",
+            "Este modelo está em uso. Confirme para apagar assim mesmo.",
+            409,
+            {
+              requestId,
+              details: {
+                usos: gestao.usos.map(
+                  (u) => `${u.tipo === "fluxo" ? "Follow-up" : "Agente"} «${u.nome}»`,
+                ),
+              },
+            },
+          );
+        }
+        await audit({
+          action: gestao.acao === "editar" ? "template.updated" : "template.deleted",
+          actorUserId: r.userId,
+          organizationId: r.orgId,
+          resourceType: "channel_session",
+          resourceId: sessao.id,
+          requestId,
+          metadata: { name: acao.data.name, language: acao.data.language },
+        });
+      }
+      if (acao.data.acao === "criar") {
+        await adapter.templates.create({
+          organizationId: r.orgId,
+          sessionRef,
+          draft: {
+            name: acao.data.name,
+            language: acao.data.language,
+            category: acao.data.category,
+            components: acao.data.components,
+          },
+        });
+        await audit({
+          action: "template.created",
+          actorUserId: r.userId,
+          organizationId: r.orgId,
+          resourceType: "channel_session",
+          resourceId: sessao.id,
+          requestId,
+          metadata: { name: acao.data.name, language: acao.data.language },
+        });
+      }
+    } catch (err) {
+      return fail("internal_error", err instanceof Error ? err.message : "template_failed", 502, {
+        requestId,
+      });
+    }
   }
 
   // A credencial vem da SESSÃO que o operador conectou na tela, com o ambiente só

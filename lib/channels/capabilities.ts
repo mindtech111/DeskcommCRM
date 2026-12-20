@@ -35,8 +35,8 @@ export const CHANNEL_CAPABILITIES: Record<ProviderDeMensagem, ChannelCapabilitie
   meta_cloud: {
     freeformOutsideWindow: false,
     requiresTemplates: true,
-    // A Graph API cria e edita definições; o repo hoje só ESPELHA, e é essa
-    // lacuna que a capability torna visível em vez de deixar implícita.
+    // A Graph API cria, edita e apaga definições; o adapter oficial expõe
+    // `templates` e a aba "Templates da Meta" oferece a gestão.
     canManageTemplates: true,
     banRisk: false,
     minIntervalMs: 6000,

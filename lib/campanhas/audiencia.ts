@@ -53,7 +53,10 @@ export const filtroDeAudienciaSchema = z
     /** ...com algum destes donos. */
     responsaveis: z.array(z.string().uuid()).max(50).default([]),
     /** Situação do negócio: `open`, `won`, `lost`. */
-    situacoes_do_negocio: z.array(z.enum(["open", "won", "lost"])).max(3).default([]),
+    situacoes_do_negocio: z
+      .array(z.enum(["open", "won", "lost"]))
+      .max(3)
+      .default([]),
 
     /** Sem interação há N dias (silêncio) — o filtro de reativação. */
     sem_interacao_ha_dias: z.number().int().min(1).max(3650).nullable().default(null),
@@ -72,6 +75,25 @@ export const filtroDeAudienciaSchema = z
 
     /** Teto do lote. A mesma régua do import de CSV para "quanta gente de uma vez". */
     limite: z.number().int().min(1).max(5000).default(500),
+
+    /**
+     * Exclui quem recebeu campanha (`campaign_recipients.sent_at`) há menos de
+     * N dias, na mesma organização. `null` = não filtra. Zero = exclui quem
+     * recebeu hoje.
+     */
+    min_dias_desde_ultima_campanha: z.number().int().min(0).max(3650).nullable().default(null),
+    /**
+     * Exclui quem tem negócio ganho (`crm_leads.status = 'won'`) com `closed_at`
+     * mais recente que N dias. Quem nunca comprou entra. `null` = não filtra.
+     */
+    min_dias_desde_ultima_compra: z.number().int().min(0).max(3650).nullable().default(null),
+    /** Embaralha os elegíveis na preparação e congela o snapshot nessa ordem. */
+    selecao_aleatoria: z.boolean().default(false),
+    /**
+     * Quantos contatos saem por dia. Gravado também em `campaigns.daily_limit`
+     * para o motor do disparo. `null` = sem volume próprio.
+     */
+    volume_diario: z.number().int().min(1).max(10_000).nullable().default(null),
   })
   .refine(
     (f) =>
@@ -87,7 +109,9 @@ export const filtroDeAudienciaSchema = z
       f.com_interacao_ha_dias !== null ||
       f.cadastrado_de !== null ||
       f.cadastrado_ate !== null ||
-      f.incluir_contatos.length > 0,
+      f.incluir_contatos.length > 0 ||
+      f.min_dias_desde_ultima_campanha !== null ||
+      f.min_dias_desde_ultima_compra !== null,
     { message: "Escolha pelo menos um critério — audiência sem recorte não se confere." },
   );
 
@@ -110,7 +134,26 @@ export const FILTRO_VAZIO = {
   incluir_contatos: [],
   excluir_contatos: [],
   limite: 500,
+  min_dias_desde_ultima_campanha: null,
+  min_dias_desde_ultima_compra: null,
+  selecao_aleatoria: false,
+  volume_diario: null,
 } satisfies FiltroDeAudiencia;
+
+/**
+ * Fisher–Yates. `rng` entra para o teste fixar a ordem; em produção é
+ * `Math.random`. Não muta a lista de entrada.
+ */
+export function embaralhar<T>(itens: readonly T[], rng: () => number = Math.random): T[] {
+  const saida = [...itens];
+  for (let i = saida.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const atual = saida[i]!;
+    saida[i] = saida[j]!;
+    saida[j] = atual;
+  }
+  return saida;
+}
 
 /** Precisa olhar `crm_leads`? Só então o join entra — join à toa custa em toda prévia. */
 export function usaNegocio(filtro: FiltroDeAudiencia): boolean {

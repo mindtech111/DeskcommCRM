@@ -44,20 +44,23 @@ const baseDaCampanha = {
   pipeline_id: z.string().uuid().nullable().optional(),
   stage_id: z.string().uuid().nullable().optional(),
   agent_id: z.string().uuid().nullable().optional(),
+  /** Template do canal oficial. Campanha de texto livre deixa nulo. */
+  meta_template_name: z.string().trim().min(1).max(512).nullable().optional(),
+  meta_template_language: z.string().trim().min(2).max(15).nullable().optional(),
+  meta_template_values: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** Teto diário da campanha. Distinto de `teto_diario` (pacing anti-ban). */
+  daily_limit: z.number().int().min(1).max(10_000).nullable().optional(),
 };
 
 export const criarCampanhaSchema = z
   .object({ ...baseDaCampanha })
   .merge(ritmoSchema)
-  .refine(
-    (c) => c.base_legal !== "legitimate_interest" || (c.lia_ref ?? "").trim() !== "",
-    {
-      message:
-        "Interesse legítimo exige a referência da avaliação (LIA) — é ela que responde a quem " +
-        "perguntar com base em quê recebeu a mensagem.",
-      path: ["lia_ref"],
-    },
-  )
+  .refine((c) => c.base_legal !== "legitimate_interest" || (c.lia_ref ?? "").trim() !== "", {
+    message:
+      "Interesse legítimo exige a referência da avaliação (LIA) — é ela que responde a quem " +
+      "perguntar com base em quê recebeu a mensagem.",
+    path: ["lia_ref"],
+  })
   .refine((c) => c.stage_id == null || c.pipeline_id != null, {
     message: "Escolha o funil antes da etapa — etapa sem funil seria um card sem coluna.",
     path: ["stage_id"],
@@ -84,6 +87,10 @@ export const editarCampanhaSchema = z
     pipeline_id: baseDaCampanha.pipeline_id,
     stage_id: baseDaCampanha.stage_id,
     agent_id: baseDaCampanha.agent_id,
+    meta_template_name: baseDaCampanha.meta_template_name,
+    meta_template_language: baseDaCampanha.meta_template_language,
+    meta_template_values: baseDaCampanha.meta_template_values,
+    daily_limit: baseDaCampanha.daily_limit,
   })
   .merge(ritmoSchema);
 

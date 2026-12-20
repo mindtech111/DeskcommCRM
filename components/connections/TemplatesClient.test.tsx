@@ -41,6 +41,7 @@ vi.mock("@/hooks/channels/useTemplates", () => ({
   }),
   useSyncTemplates: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSaveTemplateValues: () => ({ mutateAsync, isPending: false }),
+  useGerirTemplateOficial: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
