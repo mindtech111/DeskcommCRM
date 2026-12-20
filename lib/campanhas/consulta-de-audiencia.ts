@@ -494,8 +494,9 @@ export async function contatosComCampanhaRecente(
 }
 
 /**
- * Contatos cujo último ganho (`status = 'won'`, `closed_at`) caiu dentro da
- * janela. Quem nunca comprou não aparece aqui — e por isso entra no recorte.
+ * Contatos cuja última compra caiu dentro da janela. A data é a mais recente
+ * entre o ganho do CRM e `contacts.last_purchase_at`. Quem nunca comprou não
+ * aparece aqui — e por isso entra no recorte.
  */
 export async function contatosComCompraRecente(
   admin: SupabaseClient,
@@ -535,6 +536,35 @@ export async function contatosComCompraRecente(
     }
     cursor = novo;
     for (const linha of lidas) ids.add(linha.contact_id);
+  }
+
+  let cursorContato: CursorDeLeitura | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("contacts")
+      .select("id, created_at, last_purchase_at")
+      .eq("organization_id", organizationId)
+      .not("last_purchase_at", "is", null)
+      .gte("last_purchase_at", limite)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (cursorContato) consulta = consulta.or(filtroDepoisDoCursor(cursorContato, "asc"));
+    const { data, error } = await consulta;
+    if (error) throw new Error(`audiência: última compra do contato — ${error.message}`);
+    const lidas = (data ?? []) as Array<{
+      id: string;
+      created_at: string;
+      last_purchase_at: string;
+    }>;
+    if (lidas.length === 0) break;
+    const ultima = lidas[lidas.length - 1]!;
+    const novo = { created_at: ultima.created_at, id: ultima.id };
+    if (cursorContato && !avancou(cursorContato, novo, "asc")) {
+      throw new Error("audiência: audiencia_page_did_not_advance");
+    }
+    cursorContato = novo;
+    for (const linha of lidas) ids.add(linha.id);
   }
   return ids;
 }

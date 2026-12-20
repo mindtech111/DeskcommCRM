@@ -9000,6 +9000,9 @@ export const DICIONARIO: Traducoes = {
   "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags. Excel: use “Salvar como” → “CSV UTF-8”. Máximo de 500 linhas por arquivo.": {
     es: "Envía un archivo .csv con encabezado — columnas reconocidas: nombre, teléfono, email, cpf, nacimiento, tags. Excel: usa “Guardar como” → “CSV UTF-8”. Máximo 500 líneas por archivo.",
   },
+  "Envie um arquivo .csv com cabeçalho — colunas reconhecidas: nome, telefone, email, cpf, nascimento, tags, ultima_compra. Excel: use “Salvar como” → “CSV UTF-8”. Máximo de 500 linhas por arquivo.": {
+    es: "Envía un archivo .csv con encabezado — columnas reconocidas: nombre, teléfono, email, cpf, nacimiento, tags, ultima_compra. Excel: usa “Guardar como” → “CSV UTF-8”. Máximo 500 líneas por archivo.",
+  },
   "Este arquivo não parece ser um CSV de texto. No Excel use “Salvar como” → “CSV UTF-8 (delimitado por vírgulas)”.": {
     es: "Este archivo no parece ser un CSV de texto. En Excel usa “Guardar como” → “CSV UTF-8 (delimitado por comas)”.",
   },
@@ -14837,6 +14840,18 @@ export const DICIONARIO: Traducoes = {
   "Qualquer etapa": { es: "Cualquier etapa" },
   "Qualquer um": { es: "Cualquiera" },
   "Quem atende a resposta": { es: "Quién atiende la respuesta" },
+  "Quem recebe as respostas": { es: "Quién recibe las respuestas" },
+  "Uma pessoa específica": { es: "Una persona específica" },
+  "Rodízio entre a equipe": { es: "Turno entre el equipo" },
+  "Regra do número (padrão)": { es: "Regla del número (predeterminado)" },
+  "Quando o contato responde, a conversa e o card vão para quem você escolher aqui. Em branco, segue o atendimento do número.": {
+    es: "Cuando el contacto responde, la conversación y la tarjeta van a quien elijas aquí. En blanco, sigue la atención del número.",
+  },
+  "Pessoa que recebe as respostas": { es: "Persona que recibe las respuestas" },
+  "Escolha alguém da equipe": { es: "Elige a alguien del equipo" },
+  "Pessoas do rodízio": { es: "Personas del turno" },
+  "Ninguém da equipe disponível.": { es: "Nadie del equipo disponible." },
+  Receita: { es: "Ingresos" },
   "Quem responder": { es: "Quien responda" },
   "Vale só para conversas que nascem desta campanha: quem já falava com você continua com quem o atendia. Quem aborda precisa saber dizer de onde veio o contato — essa resposta tem de estar no material do agente escolhido.": {
     es: "Vale solo para conversaciones que nacen de esta campaña: quien ya hablaba contigo sigue con quien lo atendía. Quien aborda necesita saber decir de dónde vino el contacto — esa respuesta tiene que estar en el material del agente elegido.",

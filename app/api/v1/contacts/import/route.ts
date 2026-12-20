@@ -193,27 +193,34 @@ export async function POST(req: NextRequest): Promise<Response> {
     .filter((e): e is string => typeof e === "string");
 
   const existentes = new Set<string>();
+  const idPorChave = new Map<string, string>();
   if (phones.length > 0) {
     const lookup = [...new Set(phones.flatMap((p) => phoneLookupVariants(p)))];
     const { data } = await supabase
       .from("contacts")
-      .select("phone_number")
+      .select("id, phone_number")
       .eq("organization_id", orgId)
       .not("phone_number", "is", null)
       .in("phone_number", lookup);
     for (const r of data ?? []) {
-      for (const v of phoneLookupVariants((r as { phone_number: string }).phone_number)) {
+      const linha = r as { id: string; phone_number: string };
+      for (const v of phoneLookupVariants(linha.phone_number)) {
         existentes.add(`tel:${v}`);
+        idPorChave.set(`tel:${v}`, linha.id);
       }
     }
   }
   if (emails.length > 0) {
     const { data } = await supabase
       .from("contacts")
-      .select("email_normalized")
+      .select("id, email_normalized")
       .eq("organization_id", orgId)
       .in("email_normalized", emails.map((e) => e.toLowerCase()));
-    for (const r of data ?? []) existentes.add(`email:${(r as { email_normalized: string }).email_normalized}`);
+    for (const r of data ?? []) {
+      const linha = r as { id: string; email_normalized: string };
+      existentes.add(`email:${linha.email_normalized}`);
+      idPorChave.set(`email:${linha.email_normalized}`, linha.id);
+    }
   }
 
   // ─── Insert linha a linha com desfecho individual ─────────────────────────
@@ -230,6 +237,24 @@ export async function POST(req: NextRequest): Promise<Response> {
       (phone && phoneLookupVariants(phone).some((v) => existentes.has(`tel:${v}`))) ||
       (email && existentes.has(`email:${email.toLowerCase()}`))
     ) {
+      // Duplicado continua duplicado: não cria outro contato. Se a planilha
+      // trouxe a última compra, atualiza a data — é o caminho para a base
+      // da loja entrar sem inventar ganho no funil da clínica.
+      if (contato.last_purchase_at) {
+        const idExistente =
+          (phone &&
+            phoneLookupVariants(phone)
+              .map((v) => idPorChave.get(`tel:${v}`))
+              .find((id): id is string => !!id)) ||
+          (email ? idPorChave.get(`email:${email.toLowerCase()}`) : undefined);
+        if (idExistente) {
+          await supabase
+            .from("contacts")
+            .update({ last_purchase_at: `${contato.last_purchase_at}T00:00:00.000Z` })
+            .eq("organization_id", orgId)
+            .eq("id", idExistente);
+        }
+      }
       skippedDuplicates += 1;
       continue;
     }
@@ -242,6 +267,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       email: contato.email ?? null,
       phone_number: contato.phone_number ?? null,
       birthdate: contato.birthdate ?? null,
+      last_purchase_at: contato.last_purchase_at
+        ? `${contato.last_purchase_at}T00:00:00.000Z`
+        : null,
       tags: contato.tags ?? [],
       source: SOURCE_IMPORT_CSV,
       source_metadata: {},

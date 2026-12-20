@@ -36,6 +36,9 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   pipeline_id?: string | null;
   stage_id?: string | null;
   agent_id?: string | null;
+  reply_assignment_mode?: "specific" | "round_robin" | null;
+  reply_assignee_user_id?: string | null;
+  reply_assignee_user_ids?: string[];
   description: string | null;
   message_body: string | null;
   base_legal: string;
@@ -76,6 +79,7 @@ export interface Metricas {
   contagem: ContagemDaCampanha;
   taxas: TaxasDaCampanha;
   progresso: number;
+  comercial?: { consultas: number; vendas: number; receita_cents: number };
   parcial: boolean;
 }
 

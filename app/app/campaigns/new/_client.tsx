@@ -29,6 +29,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { VARIAVEIS_DA_CAMPANHA, DESCRICAO_DA_VARIAVEL } from "@/lib/campanhas/renderizador";
 import { ModeloOficialDaCampanha } from "@/components/campanhas/ModeloOficialDaCampanha";
+import { AtribuicaoHumanaDaResposta } from "@/components/campanhas/AtribuicaoHumanaDaResposta";
 import { LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 
 export function NovaCampanha() {
@@ -60,6 +61,9 @@ export function NovaCampanha() {
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
+  const [modoResposta, setModoResposta] = useState<"" | "specific" | "round_robin">("");
+  const [atendenteResposta, setAtendenteResposta] = useState("");
+  const [poolResposta, setPoolResposta] = useState<string[]>([]);
   const [funilDoPublico, setFunilDoPublico] = useState("");
   const [etapaDoPublico, setEtapaDoPublico] = useState("");
   const [modeloNome, setModeloNome] = useState("");
@@ -143,6 +147,9 @@ export function NovaCampanha() {
       pipeline_id: funil || null,
       stage_id: etapa || null,
       agent_id: agente || null,
+      reply_assignment_mode: modoResposta || null,
+      reply_assignee_user_id: modoResposta === "specific" ? atendenteResposta || null : null,
+      reply_assignee_user_ids: modoResposta === "round_robin" ? poolResposta : [],
     });
     router.push(`/app/campaigns/${criada.id}`);
   }
@@ -554,6 +561,14 @@ export function NovaCampanha() {
             )}
           </p>
         </div>
+        <AtribuicaoHumanaDaResposta
+          modo={modoResposta}
+          atendenteId={atendenteResposta}
+          pool={poolResposta}
+          onModo={setModoResposta}
+          onAtendente={setAtendenteResposta}
+          onPool={setPoolResposta}
+        />
       </Card>
 
       <Card className="space-y-4 p-4">

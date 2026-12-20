@@ -221,6 +221,7 @@
     { "id": "trigger-carimba", "from": "trigger-ack", "to": "campaign-recipients", "label": "sent → delivered → read" },
     { "id": "messages-emite-inbound", "from": "messages", "to": "resposta", "label": "message.received (trigger AFTER INSERT)" },
     { "id": "resposta-carimba", "from": "resposta", "to": "campaign-recipients", "label": "replied_at, dentro da janela de 72h" },
+    { "id": "resposta-move-card", "from": "resposta", "to": "detalhe", "label": "move o card aberto para o funil da campanha e atribui o atendente" },
     { "id": "resposta-le-bloqueio", "from": "resposta", "to": "opt-out", "label": "o contato pediu para parar?" },
     { "id": "opt-out-fecha", "from": "opt-out", "to": "campaign-recipients", "label": "pendentes viram opted_out" },
     { "id": "lgpd-apaga", "from": "lgpd", "to": "campaign-recipients", "label": "anonimizar apaga telefone e texto; o export entrega" },

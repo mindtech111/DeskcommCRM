@@ -263,6 +263,13 @@ const HEADER_ALIASES: Record<string, readonly string[]> = {
     "cumpleanos",
   ],
   tags: ["tags", "etiquetas", "grupos"],
+  last_purchase_at: [
+    "last_purchase_at",
+    "ultima_compra",
+    "data_ultima_compra",
+    "data_da_ultima_compra",
+    "ultima_compra_em",
+  ],
 };
 
 function normalizaHeader(h: string): string {
@@ -326,6 +333,8 @@ export interface LinhaNormalizada {
   cpf?: string;
   birthdate?: string;
   tags?: string[];
+  /** ISO `YYYY-MM-DD` da última compra, quando a planilha traz a coluna. */
+  last_purchase_at?: string;
 }
 
 /**
@@ -459,6 +468,18 @@ export function mapLinha(
     // filtro casar; o teto de 20 marcadores segue aqui (issue #1224).
     const tags = normalizarTags(tagsRaw.split(/[;|]/)).slice(0, 20);
     if (tags.length > 0) contato.tags = tags;
+  }
+
+  const compraRaw = get("last_purchase_at");
+  if (compraRaw !== "") {
+    const compra = normalizaData(compraRaw);
+    if (compra === null) {
+      return {
+        contato: {},
+        motivo: `data da última compra inválida: "${compraRaw}" (use AAAA-MM-DD ou DD/MM/AAAA)`,
+      };
+    }
+    contato.last_purchase_at = compra;
   }
 
   return { contato, motivo: null };
