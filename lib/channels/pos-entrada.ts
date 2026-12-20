@@ -56,6 +56,7 @@ import { casarOuLerRefDeLink } from "@/lib/plataformas-de-anuncio/google/captura
 import { casarClickRef } from "@/lib/plataformas-de-anuncio/meta/captura-de-clique";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
+import { fecharPorOptOut } from "@/lib/campanhas/resposta";
 import { ehContatoDoNumeroInterno } from "@/lib/escalacao/numero-interno-de-aviso";
 import { acelerarFollowupDoInbound, drenarEventosDoInbound } from "@/lib/dev/kick-local-pipeline";
 import { origemDoNegocioPeloCanal } from "@/lib/channels/origem-do-negocio";
@@ -327,6 +328,10 @@ async function aplicarOptOut(admin: Admin, entrada: EntradaDeMensagem): Promise<
       requestId: entrada.requestId,
       metadata: { reason: "stop_keyword", contact_id: entrada.contactId, origem: entrada.origem },
     });
+    // Tira da fila AGORA quem ainda não recebeu: a rodada revalida o bloqueio,
+    // mas a métrica e a tela precisam ver `opted_out` sem esperar o próximo
+    // tique. `fecharPorOptOut` é o mesmo caminho da resposta à campanha.
+    await fecharPorOptOut(admin, entrada.organizationId, entrada.contactId, new Date(agora));
   } catch (err) {
     logger.error("pos-entrada: opt-out NAO gravado — o contato segue recebendo", {
       organization_id: entrada.organizationId,

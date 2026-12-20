@@ -24,6 +24,10 @@ export interface ChannelSession {
   /** `metadata.disabled === true` = canal pausado pelo operador (quarentena). Ausente em respostas antigas em cache. */
   metadata?: Record<string, unknown> | null;
   created_at: string;
+  /** Capability: este canal só fala primeiro por modelo aprovado. */
+  requires_templates?: boolean;
+  /** Rótulo neutro da rota de modelos (`oficial` | `parceiro` | `graph`). */
+  fonte_templates?: "oficial" | "parceiro" | "graph" | null;
 }
 
 export type ConnectionHealth = "connected" | "connecting" | "down" | "none" | "unknown";

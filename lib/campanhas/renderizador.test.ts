@@ -9,6 +9,12 @@ const TARDE = new Date("2026-09-18T18:00:00.000Z");
 const MANHA = new Date("2026-09-18T12:00:00.000Z");
 
 describe("renderizador da campanha", () => {
+  it("substitui telefone quando o cadastro tem número", () => {
+    const r = renderizar("Fale no {{telefone}}", { nome: "Ana", telefone: "5531988887777" });
+    expect(r.texto).toBe("Fale no 5531988887777");
+    expect(r.faltando).toEqual([]);
+  });
+
   it("substitui nome e primeiro nome", () => {
     const r = renderizar("Olá {{nome}}, tudo bem? Posso te chamar de {{primeiro_nome}}?", {
       nome: "Maria da Glória Prandini",

@@ -22,6 +22,9 @@ import { comecaComPalavraDeSaida, ehOptOutProvavel, ehPedidoDeOptOut } from "@/l
 const PEDE_PARA_SAIR = [
   "STOP",
   "stop",
+  "Parar promoções",
+  "Parar promocoes",
+  "parar promocoes",
   "PARAR",
   "Parar.",
   "sair",

@@ -431,6 +431,13 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   ),
   /\b(?:me\s+)?descadastr\w*\b/u,
   /\bdescadastro\b/u,
+  // Botão de modelo de marketing ("Parar promoções") e a resposta em texto
+  // equivalente. A mensagem INTEIRA precisa ser o pedido: "parar" sozinho já
+  // bloqueia pela palavra isolada; "parar promoções" nomeia o objeto. Não
+  // entra "parar a dor" nem "parar de tomar o remédio" — o objeto aqui é a
+  // promoção, não um verbo solto.
+  /\bparar\s+(?:as\s+)?promocoes\b/u,
+  /\bparar\s+promocao\b/u,
   // ── espanhol ──────────────────────────────────────────────────────────────
   //
   // Mesma regra das de cima: TODAS exigem o objeto de comunicação. Sem isso

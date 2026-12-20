@@ -14903,6 +14903,8 @@ export const DICIONARIO: Traducoes = {
   "Só a primeira palavra do nome": { es: "Solo la primera palabra del nombre" },
   "Bom dia / Boa tarde / Boa noite, na hora do envio":
     { es: "Buenos días / Buenas tardes / Buenas noches, a la hora del envío" },
+  "Telefone do contato, como está no cadastro":
+    { es: "Teléfono del contacto, tal como está en el registro" },
   "Tirar da lista": { es: "Quitar de la lista" },
   "Uma mensagem que chega depois desse prazo é conversa nova, não resposta à campanha. Isso muda o número de respostas que a tela mostra, inclusive das campanhas já enviadas.": {
     es: "Un mensaje que llega después de ese plazo es una conversación nueva, no una respuesta a la campaña. Eso cambia la cantidad de respuestas que muestra la pantalla, incluso de las campañas ya enviadas.",
@@ -16605,6 +16607,17 @@ export const DICIONARIO: Traducoes = {
   "Salvar edição": { es: "Guardar edición" },
   "Modelo criado e enviado para revisão.": { es: "Plantilla creada y enviada a revisión." },
   "Apagar este modelo da conta oficial?": { es: "¿Eliminar esta plantilla de la cuenta oficial?" },
+  "Carregando modelos…": { es: "Cargando plantillas…" },
+  "Nenhum modelo aprovado neste número. Crie e sincronize em Conexões.": {
+    es: "Ninguna plantilla aprobada en este número. Crea y sincroniza en Conexiones.",
+  },
+  "Preencha cada variável do modelo. Você pode usar os dados do contato.": {
+    es: "Completa cada variable de la plantilla. Puedes usar los datos del contacto.",
+  },
+  "Limite diário de envios": { es: "Límite diario de envíos" },
+  "Quantas pessoas esta campanha fala por dia, no horário de Brasília. O padrão é 250.": {
+    es: "Cuántas personas contacta esta campaña por día, en el horario de Brasilia. El valor por defecto es 250.",
+  },
   "Este modelo está em uso. Apagar assim mesmo?": {
     es: "Esta plantilla está en uso. ¿Eliminarla de todos modos?",
   },

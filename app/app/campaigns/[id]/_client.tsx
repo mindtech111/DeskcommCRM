@@ -216,7 +216,18 @@ export function DetalheDaCampanha({ id }: { id: string }) {
 
       <Card className="space-y-2 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
+        {c.meta_template_name ? (
+          <p className="text-sm">
+            {t("Modelo aprovado")}: {c.meta_template_name}
+            {c.meta_template_language ? ` (${c.meta_template_language})` : ""}
+          </p>
+        ) : null}
         <p className="whitespace-pre-wrap text-sm">{c.message_body}</p>
+        {c.daily_limit != null ? (
+          <p className="text-xs text-muted-foreground">
+            {t("Limite diário de envios")}: {c.daily_limit}
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           {t("Base legal")}: {c.base_legal === "consent" ? t("consentimento") : t("interesse legítimo")}
           {c.lia_ref ? ` (${c.lia_ref})` : ""}

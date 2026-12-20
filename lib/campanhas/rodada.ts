@@ -44,6 +44,17 @@ import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { logger } from "@/lib/logger";
 import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 
+import { canalExigeTemplate } from "@/lib/channels/exige-template";
+
+import {
+  classificarFalhaDeDisparo,
+  FUSO_DO_LIMITE_DIARIO,
+  idiomaDoTemplate,
+  interpolarValoresDoTemplate,
+  limiteDiarioEfetivo,
+  proximaMeiaNoiteDoLimite,
+  valoresDoTemplateComoTexto,
+} from "./disparo-oficial";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { hashDoEndereco } from "./exclusoes";
 import { renderizar } from "./renderizador";
@@ -91,11 +102,17 @@ interface CampanhaRow {
   janela_fim_hora: number | null;
   teto_diario: number | null;
   teto_horario: number | null;
+  meta_template_name: string | null;
+  meta_template_language: string | null;
+  meta_template_values: unknown;
+  daily_limit: number | null;
+  audience_filter: unknown;
 }
 
 const COLUNAS_DA_CAMPANHA =
   "id, organization_id, channel_session_id, name, message_body, content_version, " +
-  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario";
+  "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
+  "meta_template_name, meta_template_language, meta_template_values, daily_limit, audience_filter";
 
 /**
  * O status da organização embutido com `!inner` no `select`, e filtrado na
@@ -368,6 +385,35 @@ async function rodarUmaCampanha(
     return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `ritmo:${doRitmo.motivo}` };
   }
 
+  const { data: canalPrincipal } = await admin
+    .from("channel_sessions")
+    .select("provider")
+    .eq("organization_id", campanha.organization_id)
+    .eq("id", campanha.channel_session_id)
+    .maybeSingle();
+  const exigeTemplate = canalExigeTemplate(
+    (canalPrincipal as { provider?: string | null } | null)?.provider,
+  );
+  const volumeDiario = volumeDiarioDoFiltro(campanha.audience_filter);
+  const tetoDoDia = limiteDiarioEfetivo({
+    dailyLimit: campanha.daily_limit,
+    volumeDiario,
+    exigeTemplate,
+  });
+  if (tetoDoDia !== null) {
+    const estadoDoLimite = await estadoDeEnvio(admin, campanha.id, agora, FUSO_DO_LIMITE_DIARIO);
+    if (estadoDoLimite.enviadasHoje >= tetoDoDia) {
+      // Teto do dia NÃO falha a campanha: o destinatário continua pendente e o
+      // cron do dia seguinte retoma. Meia-noite em São Paulo é o corte.
+      await admin
+        .from("campaign_recipients")
+        .update({ next_attempt_at: proximaMeiaNoiteDoLimite(agora).toISOString() })
+        .eq("id", alvo.id)
+        .eq("status", "pending");
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_diario" };
+    }
+  }
+
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
   const disponiveis: NumeroDisponivel[] = [];
   const knobsPorNumero = new Map<string, Awaited<ReturnType<typeof loadChannelKnobs>>>();
@@ -443,7 +489,7 @@ async function rodarUmaCampanha(
   const congelado = alvo.rendered_body ?? campanha.message_body ?? "";
   const corpo = renderizar(
     congelado,
-    { nome: nomeDoContato(contato) },
+    { nome: nomeDoContato(contato), telefone: contato?.phone_number ?? alvo.recipient_address },
     { agora, fuso: knobs.timezone },
   ).texto;
 
@@ -459,6 +505,68 @@ async function rodarUmaCampanha(
       .update({ conversation_id: boundary.conversation_id, channel_session_id: sessionEscolhida })
       .eq("id", alvo.id);
 
+    const metadados = {
+      source: "campaign",
+      campaign_id: campanha.id,
+      campaign_recipient_id: alvo.id,
+      campaign_content_version: campanha.content_version,
+      idempotency_key: `campaign:${alvo.id}`,
+    };
+
+    let payload: Record<string, unknown>;
+    if (exigeTemplate) {
+      const nomeModelo = (campanha.meta_template_name ?? "").trim();
+      if (nomeModelo === "") {
+        await admin
+          .from("campaign_recipients")
+          .update({
+            status: "failed",
+            last_error_code: "template_incompleto",
+            last_error_detail: "A campanha ainda não escolheu o modelo aprovado.",
+          })
+          .eq("id", alvo.id)
+          .eq("status", "sending");
+        return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "falhou:template_incompleto" };
+      }
+      const interpolado = interpolarValoresDoTemplate(
+        valoresDoTemplateComoTexto(campanha.meta_template_values),
+        {
+          nome: nomeDoContato(contato),
+          telefone: contato?.phone_number ?? alvo.recipient_address,
+        },
+        { agora, fuso: knobs.timezone },
+      );
+      if (interpolado.faltando.length > 0) {
+        await admin
+          .from("campaign_recipients")
+          .update({
+            status: "skipped",
+            eligibility_status: "excluded",
+            exclusion_reason: "variavel_ausente",
+            last_error_detail: `Falta ${interpolado.faltando.join(", ")} no cadastro.`,
+          })
+          .eq("id", alvo.id)
+          .eq("status", "sending");
+        return { enviadas: 0, pulados: 1, concluidas: 0, detalhe: "pulado:variavel_ausente" };
+      }
+      payload = {
+        conversation_id: boundary.conversation_id,
+        type: "template",
+        body: corpo || nomeModelo,
+        template_name: nomeModelo,
+        template_language: idiomaDoTemplate(campanha.meta_template_language),
+        template_values: interpolado.values,
+        metadata: metadados,
+      };
+    } else {
+      payload = {
+        conversation_id: boundary.conversation_id,
+        type: "text",
+        body: corpo,
+        metadata: metadados,
+      };
+    }
+
     const mensagem = await sendMessageHandler(
       admin,
       {
@@ -469,18 +577,7 @@ async function rodarUmaCampanha(
         requestId: `campaign:${campanha.id}:${alvo.id}`,
         internalMessageId: messageId,
       } as Parameters<typeof sendMessageHandler>[1],
-      {
-        conversation_id: boundary.conversation_id,
-        type: "text",
-        body: corpo,
-        metadata: {
-          source: "campaign",
-          campaign_id: campanha.id,
-          campaign_recipient_id: alvo.id,
-          campaign_content_version: campanha.content_version,
-          idempotency_key: `campaign:${alvo.id}`,
-        },
-      } as Parameters<typeof sendMessageHandler>[2],
+      payload as Parameters<typeof sendMessageHandler>[2],
     );
     await recordSend(pool, campanha.organization_id, sessionEscolhida, agora);
 
@@ -488,26 +585,43 @@ async function rodarUmaCampanha(
     // handler marca `failed` e devolve normalmente.
     const status = (mensagem as { status?: string }).status;
     const falhou = status === "failed";
+    const idDaMensagem = (mensagem as { id?: string }).id ?? messageId;
+    if (falhou) {
+      const desfecho = await registrarFalhaDoEnvio(admin, alvo.id, agora, {
+        error_code: (mensagem as { error_code?: string | null }).error_code ?? null,
+        error_message: (mensagem as { error_message?: string | null }).error_message ?? null,
+        message_id: idDaMensagem,
+      });
+      return { enviadas: 0, pulados: desfecho.pulados, concluidas: 0, detalhe: desfecho.detalhe };
+    }
+    if (status === "queued") {
+      await admin
+        .from("campaign_recipients")
+        .update({ status: "pending", sending_at: null, message_id: idDaMensagem })
+        .eq("id", alvo.id)
+        .eq("status", "sending");
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "queued" };
+    }
     // `.eq("status","sending")` porque o ack pode ter chegado ANTES desta linha:
     // o trigger já teria avançado o destinatário para `sent`/`delivered`, e
     // escrever por cima o rebaixaria.
     await admin
       .from("campaign_recipients")
       .update({
-        status: falhou ? "failed" : "sent",
-        sent_at: falhou ? null : agora.toISOString(),
-        last_error_code: falhou ? "send_failed" : null,
+        status: "sent",
+        sent_at: agora.toISOString(),
+        last_error_code: null,
         // O `message_id` só pode ser gravado AQUI: a coluna tem FK para
         // `messages`, e a linha da mensagem só existe depois do envio. Gravá-lo
         // antes — que era o desenho original, para o trigger de ack sempre achar
         // o destinatário — viola a FK e a reserva falha inteira.
-        message_id: (mensagem as { id?: string }).id ?? messageId,
+        message_id: idDaMensagem,
       })
       .eq("id", alvo.id)
       .eq("status", "sending");
 
     return {
-      enviadas: falhou ? 0 : 1,
+      enviadas: 1,
       pulados: 0,
       concluidas: 0,
       detalhe: `enviado:${status ?? "?"}:${escolha.motivo}`,
@@ -516,6 +630,66 @@ async function rodarUmaCampanha(
     logger.warn("[campanha] envio falhou", { campanha: campanha.id, destinatario: alvo.id });
     return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err) };
   }
+}
+
+function volumeDiarioDoFiltro(filtro: unknown): number | null {
+  if (!filtro || typeof filtro !== "object") return null;
+  const v = (filtro as { volume_diario?: unknown }).volume_diario;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/**
+ * Recusa do canal depois da reserva. 131049 adia só aquele contato; 130429 e
+ * 80007 devolvem o destinatário à fila; o resto falha com motivo em português.
+ */
+export async function registrarFalhaDoEnvio(
+  admin: SupabaseClient,
+  destinatarioId: string,
+  agora: Date,
+  falha: { error_code: string | null; error_message: string | null; message_id: string },
+): Promise<{ pulados: number; detalhe: string }> {
+  const classe = classificarFalhaDeDisparo(falha.error_code, falha.error_message);
+  if (classe.classe === "limite_por_contato") {
+    await admin
+      .from("campaign_recipients")
+      .update({
+        status: "pending",
+        sending_at: null,
+        next_attempt_at: proximaMeiaNoiteDoLimite(agora).toISOString(),
+        last_error_code: classe.codigo,
+        last_error_detail: classe.motivo,
+        message_id: falha.message_id,
+      })
+      .eq("id", destinatarioId)
+      .eq("status", "sending");
+    return { pulados: 0, detalhe: "adiado:131049" };
+  }
+  if (classe.classe === "ritmo_da_plataforma") {
+    await admin
+      .from("campaign_recipients")
+      .update({
+        status: "pending",
+        sending_at: null,
+        next_attempt_at: new Date(agora.getTime() + 60_000).toISOString(),
+        last_error_code: classe.codigo,
+        last_error_detail: classe.motivo,
+        message_id: falha.message_id,
+      })
+      .eq("id", destinatarioId)
+      .eq("status", "sending");
+    return { pulados: 0, detalhe: `ritmo:${classe.codigo}` };
+  }
+  await admin
+    .from("campaign_recipients")
+    .update({
+      status: "failed",
+      last_error_code: classe.codigo,
+      last_error_detail: classe.motivo,
+      message_id: falha.message_id,
+    })
+    .eq("id", destinatarioId)
+    .eq("status", "sending");
+  return { pulados: 0, detalhe: `falhou:${classe.codigo}` };
 }
 
 /**
@@ -542,12 +716,31 @@ export async function registrarExcecaoDoEnvio(
     return "org_nao_operante";
   }
   const motivoErro = err instanceof Error ? err.message : String(err);
+  const classe = classificarFalhaDeDisparo(motivoErro, motivoErro);
+  if (classe.classe === "limite_por_contato" || classe.classe === "ritmo_da_plataforma") {
+    const agora = new Date();
+    await admin
+      .from("campaign_recipients")
+      .update({
+        status: "pending",
+        sending_at: null,
+        next_attempt_at:
+          classe.classe === "limite_por_contato"
+            ? proximaMeiaNoiteDoLimite(agora).toISOString()
+            : new Date(agora.getTime() + 60_000).toISOString(),
+        last_error_code: classe.codigo,
+        last_error_detail: classe.motivo,
+      })
+      .eq("id", destinatarioId)
+      .eq("status", "sending");
+    return classe.classe === "limite_por_contato" ? "adiado:131049" : `ritmo:${classe.codigo}`;
+  }
   await admin
     .from("campaign_recipients")
     .update({
       status: "failed",
-      last_error_code: "send_exception",
-      last_error_detail: motivoErro.slice(0, 300),
+      last_error_code: classe.classe === "permanente" ? classe.codigo : "send_exception",
+      last_error_detail: (classe.classe === "permanente" ? classe.motivo : motivoErro).slice(0, 300),
     })
     .eq("id", destinatarioId)
     .eq("status", "sending");

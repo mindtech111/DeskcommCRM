@@ -43,6 +43,7 @@ import {
   type EmbedDoContato,
 } from "@/lib/messaging/falha-de-entrega";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { aplicarFalhaOficialNaCampanha } from "@/lib/campanhas/falha-oficial";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -246,6 +247,12 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
             sent_via: falha.sent_via,
             erro: { codigo: falha.error_code ?? "", titulo: falha.error_message },
           },
+        });
+        await aplicarFalhaOficialNaCampanha(admin, {
+          organizationId: session.organizationId,
+          messageId: falha.id,
+          errorCode: falha.error_code,
+          errorMessage: falha.error_message,
         });
       }
     } else {

@@ -18,6 +18,8 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
+import { canalExigeTemplate } from "@/lib/channels/exige-template";
+import { fonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { createChannelSchema } from "@/lib/schemas/channels";
 import { createClient } from "@/lib/supabase/server";
 import { getWahaClient } from "@/lib/waha/client";
@@ -63,10 +65,20 @@ export async function GET(): Promise<Response> {
   );
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  return ok((data ?? []).map(semConfiguracaoInterna), {
-    requestId,
-    ...(schemaOutdated ? { meta: { schema_outdated: true } } : {}),
-  });
+  return ok(
+    (data ?? []).map((canal) => {
+      const limpo = semConfiguracaoInterna(canal as { metadata?: unknown; provider?: string | null });
+      return {
+        ...limpo,
+        requires_templates: canalExigeTemplate(limpo.provider),
+        fonte_templates: fonteDeTemplates(limpo.provider),
+      };
+    }),
+    {
+      requestId,
+      ...(schemaOutdated ? { meta: { schema_outdated: true } } : {}),
+    },
+  );
 }
 
 /**

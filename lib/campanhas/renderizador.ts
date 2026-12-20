@@ -47,7 +47,7 @@
 import { horaNoFuso } from "./relogio";
 
 /** As variáveis que existem. Oferecer uma que não resolve é prometer dado que não há. */
-export const VARIAVEIS_DA_CAMPANHA = ["nome", "primeiro_nome", "saudacao"] as const;
+export const VARIAVEIS_DA_CAMPANHA = ["nome", "primeiro_nome", "saudacao", "telefone"] as const;
 
 export type VariavelDaCampanha = (typeof VARIAVEIS_DA_CAMPANHA)[number];
 
@@ -59,6 +59,7 @@ export const DESCRICAO_DA_VARIAVEL: Record<VariavelDaCampanha, string> = {
   nome: "Nome do contato, como está no cadastro",
   primeiro_nome: "Só a primeira palavra do nome",
   saudacao: "Bom dia / Boa tarde / Boa noite, na hora do envio",
+  telefone: "Telefone do contato, como está no cadastro",
 };
 
 /** Os campos personalizados de um lado só — jsonb lido do banco, nunca percorrido além do próprio mapa. */
@@ -67,6 +68,8 @@ export type CamposPersonalizados = Readonly<Record<string, unknown>>;
 /** Os valores congelados no snapshot. `saudacao` não entra: ela é da hora do envio. */
 export interface ValoresDoDestinatario {
   nome: string | null;
+  /** `{{telefone}}` — o número do cadastro, para parâmetro de modelo. */
+  telefone?: string | null;
   /** `{{lead.x}}` — campos do negócio. Sem mapa (contato sem negócio), a variável FALTA. */
   lead?: CamposPersonalizados | null;
   /** `{{contato.x}}` — campos do contato. */
@@ -115,6 +118,11 @@ export function renderizar(
         const primeiro = nome.split(/\s+/)[0] ?? "";
         if (primeiro === "") return marcarFalta(faltando, "primeiro_nome", literal);
         return blindar(primeiro);
+      }
+      case "telefone": {
+        const telefone = (valores.telefone ?? "").trim();
+        if (telefone === "") return marcarFalta(faltando, "telefone", literal);
+        return blindar(telefone);
       }
       case "saudacao": {
         // Sem instante, a saudação fica literal: quem renderiza a PRÉVIA não
