@@ -183,7 +183,7 @@ export async function aplicarRespostaNaCampanha(
  * `opted_out` é métrica — a mensagem saiu e a pessoa pediu para parar, e é isso
  * que a taxa de opt-out mede.
  */
-async function fecharPorOptOut(
+export async function fecharPorOptOut(
   admin: SupabaseClient,
   organizationId: string,
   contactId: string,

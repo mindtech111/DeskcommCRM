@@ -35,6 +35,8 @@ import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSes
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { DESCRICAO_DA_VARIAVEL, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
+import { ModeloOficialDaCampanha } from "@/components/campanhas/ModeloOficialDaCampanha";
+import { LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 
 export function EditarCampanha({ id }: { id: string }) {
   const t = useT();
@@ -61,6 +63,10 @@ export function EditarCampanha({ id }: { id: string }) {
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
   const [carregado, setCarregado] = useState(false);
+  const [modeloNome, setModeloNome] = useState("");
+  const [modeloIdioma, setModeloIdioma] = useState("pt_BR");
+  const [modeloValores, setModeloValores] = useState<Record<string, string>>({});
+  const [limiteDiario, setLimiteDiario] = useState(String(LIMITE_DIARIO_PADRAO));
 
   const funis = useFunis();
   const etapas = useEtapas(funil || null);
@@ -95,6 +101,19 @@ export function EditarCampanha({ id }: { id: string }) {
     );
     setLimite(f.limite == null ? "100" : String(f.limite));
     setTexto(c.message_body ?? "");
+    setModeloNome(c.meta_template_name ?? "");
+    setModeloIdioma(c.meta_template_language ?? "pt_BR");
+    setModeloValores(
+      c.meta_template_values && typeof c.meta_template_values === "object"
+        ? Object.fromEntries(
+            Object.entries(c.meta_template_values).filter(([, v]) => typeof v === "string") as [
+              string,
+              string,
+            ][],
+          )
+        : {},
+    );
+    setLimiteDiario(c.daily_limit == null ? String(LIMITE_DIARIO_PADRAO) : String(c.daily_limit));
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
@@ -172,10 +191,13 @@ export function EditarCampanha({ id }: { id: string }) {
     );
   }
 
+  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
+  const exigeModelo = canalEscolhido?.requires_templates === true;
+
   const podeSalvar =
     nome.trim() !== "" &&
     canal !== "" &&
-    texto.trim() !== "" &&
+    (exigeModelo ? modeloNome.trim() !== "" : texto.trim() !== "") &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
@@ -311,6 +333,18 @@ export function EditarCampanha({ id }: { id: string }) {
               onChange={(e) => setVolumeDiario(e.target.value)}
             />
           </div>
+          {exigeModelo && (
+            <div className="space-y-2">
+              <Label htmlFor="e-limite-diario">{t("Limite diário de envios")}</Label>
+              <Input
+                id="e-limite-diario"
+                type="number"
+                min={1}
+                value={limiteDiario}
+                onChange={(e) => setLimiteDiario(e.target.value)}
+              />
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input
               id="e-selecao-aleatoria"
@@ -415,26 +449,43 @@ export function EditarCampanha({ id }: { id: string }) {
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
-        <Textarea
-          rows={6}
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          aria-label={t("Texto da mensagem")}
-        />
-        <ul className="space-y-1 text-sm text-muted-foreground">
-          {VARIAVEIS_DA_CAMPANHA.map((v) => (
-            <li key={v}>
-              <button
-                type="button"
-                className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
-                onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
-              >
-                {`{{${v}}}`}
-              </button>{" "}
-              — {t(DESCRICAO_DA_VARIAVEL[v])}
-            </li>
-          ))}
-        </ul>
+        {exigeModelo ? (
+          <ModeloOficialDaCampanha
+            fonte={canalEscolhido?.fonte_templates}
+            nome={modeloNome}
+            idioma={modeloIdioma}
+            valores={modeloValores}
+            onNome={(nomeDoModelo, idioma, corpo) => {
+              setModeloNome(nomeDoModelo);
+              setModeloIdioma(idioma || "pt_BR");
+              setTexto(corpo);
+            }}
+            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
+          />
+        ) : (
+          <>
+            <Textarea
+              rows={6}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              aria-label={t("Texto da mensagem")}
+            />
+            <ul className="space-y-1 text-sm text-muted-foreground">
+              {VARIAVEIS_DA_CAMPANHA.map((v) => (
+                <li key={v}>
+                  <button
+                    type="button"
+                    className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
+                    onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
+                  >
+                    {`{{${v}}}`}
+                  </button>{" "}
+                  — {t(DESCRICAO_DA_VARIAVEL[v])}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </Card>
 
       <div className="flex items-center justify-end gap-2">
@@ -447,11 +498,18 @@ export function EditarCampanha({ id }: { id: string }) {
             await salvar.mutateAsync({
               name: nome.trim(),
               channel_session_id: canal,
-              message_body: texto.trim(),
+              message_body: texto.trim() || (exigeModelo ? modeloNome.trim() : ""),
               base_legal: baseLegal,
               lia_ref: liaRef.trim() || null,
               audience_filter: filtro,
-              daily_limit: volumeDiario ? Number(volumeDiario) : null,
+              daily_limit: exigeModelo
+                ? Number(limiteDiario) || LIMITE_DIARIO_PADRAO
+                : volumeDiario
+                  ? Number(volumeDiario)
+                  : null,
+              meta_template_name: exigeModelo ? modeloNome.trim() : null,
+              meta_template_language: exigeModelo ? modeloIdioma || "pt_BR" : null,
+              meta_template_values: exigeModelo ? modeloValores : null,
               pipeline_id: funil || null,
               stage_id: etapa || null,
               agent_id: agente || null,

@@ -50,10 +50,11 @@ export interface SyncCounts {
   disabled: number;
 }
 
-export function useTemplates() {
+export function useTemplates(rota: string | null = "/api/v1/channels/templates") {
   return useQuery({
-    queryKey: ["channel-templates"],
-    queryFn: async () => apiClient.get<{ data: TemplatesPayload }>("/api/v1/channels/templates"),
+    queryKey: ["channel-templates", rota],
+    enabled: rota !== null,
+    queryFn: async () => apiClient.get<{ data: TemplatesPayload }>(rota!),
     staleTime: 30_000,
   });
 }

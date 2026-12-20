@@ -28,6 +28,8 @@ import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSes
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { VARIAVEIS_DA_CAMPANHA, DESCRICAO_DA_VARIAVEL } from "@/lib/campanhas/renderizador";
+import { ModeloOficialDaCampanha } from "@/components/campanhas/ModeloOficialDaCampanha";
+import { LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 
 export function NovaCampanha() {
   const t = useT();
@@ -60,6 +62,10 @@ export function NovaCampanha() {
   const [agente, setAgente] = useState("");
   const [funilDoPublico, setFunilDoPublico] = useState("");
   const [etapaDoPublico, setEtapaDoPublico] = useState("");
+  const [modeloNome, setModeloNome] = useState("");
+  const [modeloIdioma, setModeloIdioma] = useState("pt_BR");
+  const [modeloValores, setModeloValores] = useState<Record<string, string>>({});
+  const [limiteDiario, setLimiteDiario] = useState(String(LIMITE_DIARIO_PADRAO));
 
   const funis = useFunis();
   const etapas = useEtapas(funil || null);
@@ -93,6 +99,9 @@ export function NovaCampanha() {
     ],
   );
 
+  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
+  const exigeModelo = canalEscolhido?.requires_templates === true;
+
   const temCriterio =
     filtro.com_alguma_tag.length > 0 ||
     filtro.sem_tags.length > 0 ||
@@ -105,7 +114,7 @@ export function NovaCampanha() {
   const podeSalvar =
     nome.trim() !== "" &&
     canal !== "" &&
-    texto.trim() !== "" &&
+    (exigeModelo ? modeloNome.trim() !== "" : texto.trim() !== "") &&
     temCriterio &&
     (baseLegal !== "legitimate_interest" || liaRef.trim() !== "");
 
@@ -113,11 +122,18 @@ export function NovaCampanha() {
     const criada = await criar.mutateAsync({
       name: nome.trim(),
       channel_session_id: canal,
-      message_body: texto.trim(),
+      message_body: texto.trim() || (exigeModelo ? modeloNome.trim() : ""),
       base_legal: baseLegal,
       lia_ref: liaRef.trim() || null,
       audience_filter: filtro,
-      daily_limit: volumeDiario ? Number(volumeDiario) : null,
+      daily_limit: exigeModelo
+        ? Number(limiteDiario) || LIMITE_DIARIO_PADRAO
+        : volumeDiario
+          ? Number(volumeDiario)
+          : null,
+      meta_template_name: exigeModelo ? modeloNome.trim() : null,
+      meta_template_language: exigeModelo ? modeloIdioma || "pt_BR" : null,
+      meta_template_values: exigeModelo ? modeloValores : null,
       intervalo_segundos: intervalo ? Number(intervalo) : null,
       janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
       janela_fim_hora: janelaFim ? Number(janelaFim) : null,
@@ -360,6 +376,21 @@ export function NovaCampanha() {
               onChange={(e) => setVolumeDiario(e.target.value)}
             />
           </div>
+          {exigeModelo && (
+            <div className="space-y-2">
+              <Label htmlFor="limite-diario">{t("Limite diário de envios")}</Label>
+              <Input
+                id="limite-diario"
+                type="number"
+                min={1}
+                value={limiteDiario}
+                onChange={(e) => setLimiteDiario(e.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                {t("Quantas pessoas esta campanha fala por dia, no horário de Brasília. O padrão é 250.")}
+              </p>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input
               id="selecao-aleatoria"
@@ -406,6 +437,21 @@ export function NovaCampanha() {
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Mensagem")}</h2>
+        {exigeModelo ? (
+          <ModeloOficialDaCampanha
+            fonte={canalEscolhido?.fonte_templates}
+            nome={modeloNome}
+            idioma={modeloIdioma}
+            valores={modeloValores}
+            onNome={(nomeDoModelo, idioma, corpo) => {
+              setModeloNome(nomeDoModelo);
+              setModeloIdioma(idioma || "pt_BR");
+              setTexto(corpo);
+              setModeloValores({});
+            }}
+            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
+          />
+        ) : (
         <Textarea
           rows={6}
           value={texto}
@@ -413,6 +459,8 @@ export function NovaCampanha() {
           placeholder={t("Escreva como você falaria com uma pessoa só.")}
           aria-label={t("Texto da mensagem")}
         />
+        )}
+        {!exigeModelo && (
         <div className="space-y-1 text-sm text-muted-foreground">
           <p>{t("Você pode usar:")}</p>
           <ul className="space-y-1">
@@ -435,6 +483,7 @@ export function NovaCampanha() {
             )}
           </p>
         </div>
+        )}
       </Card>
 
       <Card className="space-y-4 p-4">

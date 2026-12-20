@@ -26,6 +26,11 @@ import { prepararCampanha } from "./preparacao";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
 import { renderizar } from "./renderizador";
+import {
+  idiomaDoTemplate,
+  interpolarValoresDoTemplate,
+  valoresDoTemplateComoTexto,
+} from "./disparo-oficial";
 import type { StatusDaCampanha } from "./tipos";
 
 export interface CampanhaCarregada {
@@ -100,7 +105,8 @@ function recusaDeTransicao(de: StatusDaCampanha, para: StatusDaCampanha): Recusa
 
 /** O que toda campanha precisa ter antes de qualquer envio — inclusive o de teste. */
 function faltaParaEnviar(c: CampanhaCarregada): Recusa | null {
-  if ((c.message_body ?? "").trim() === "") {
+  const temModelo = (c.meta_template_name ?? "").trim() !== "";
+  if ((c.message_body ?? "").trim() === "" && !temModelo) {
     return {
       ok: false,
       codigo: "campanha_conteudo_invalido",
@@ -464,6 +470,24 @@ export async function testarAcao(
   }
 
   const boundary = await beginServiceAtOrigin(admin, c.organization_id, linha.id, c.channel_session_id);
+  const nomeModelo = (c.meta_template_name ?? "").trim();
+  const interpolado =
+    nomeModelo === ""
+      ? null
+      : interpolarValoresDoTemplate(
+          valoresDoTemplateComoTexto(c.meta_template_values),
+          { nome: nomeDoContato(linha), telefone: linha.phone_number },
+          { agora, fuso },
+        );
+  if (interpolado && interpolado.faltando.length > 0) {
+    return {
+      ok: false,
+      codigo: "campanha_conteudo_invalido",
+      mensagem: `Falta ${interpolado.faltando.join(", ")} no cadastro deste contato — escolha outro para o teste.`,
+      status: 422,
+    };
+  }
+
   const mensagem = await sendMessageHandler(
     admin,
     {
@@ -473,12 +497,22 @@ export async function testarAcao(
       actor: { type: "webhook_source", id: `campaign-test:${c.id}` },
       requestId: `campaign-test:${c.id}:${randomUUID()}`,
     } as Parameters<typeof sendMessageHandler>[1],
-    {
-      conversation_id: boundary.conversation_id,
-      type: "text",
-      body: render.texto,
-      metadata: { source: "campaign_test", campaign_id: c.id },
-    } as Parameters<typeof sendMessageHandler>[2],
+    (nomeModelo === ""
+      ? {
+          conversation_id: boundary.conversation_id,
+          type: "text",
+          body: render.texto,
+          metadata: { source: "campaign_test", campaign_id: c.id },
+        }
+      : {
+          conversation_id: boundary.conversation_id,
+          type: "template",
+          body: render.texto || nomeModelo,
+          template_name: nomeModelo,
+          template_language: idiomaDoTemplate(c.meta_template_language),
+          template_values: interpolado?.values ?? {},
+          metadata: { source: "campaign_test", campaign_id: c.id },
+        }) as Parameters<typeof sendMessageHandler>[2],
   );
 
   const status = (mensagem as { status?: string }).status ?? "desconhecido";

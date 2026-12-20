@@ -152,7 +152,10 @@ export async function POST(req: NextRequest): Promise<Response> {
           ? "pt_BR"
           : (entrada.meta_template_language ?? null),
       meta_template_values: entrada.meta_template_values ?? null,
-      daily_limit: entrada.daily_limit ?? entrada.audience_filter?.volume_diario ?? null,
+      daily_limit:
+        entrada.daily_limit ??
+        entrada.audience_filter?.volume_diario ??
+        (entrada.meta_template_name ? 250 : null),
       pipeline_id: entrada.pipeline_id ?? null,
       stage_id: entrada.stage_id ?? null,
       agent_id: entrada.agent_id ?? null,
