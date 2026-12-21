@@ -44,6 +44,13 @@ const baseDaCampanha = {
   pipeline_id: z.string().uuid().nullable().optional(),
   stage_id: z.string().uuid().nullable().optional(),
   agent_id: z.string().uuid().nullable().optional(),
+  /**
+   * Atendente HUMANO das respostas. Distinto de `agent_id`, que é o agente de IA.
+   * `null` = não atribui pessoa; vale a regra do número.
+   */
+  reply_assignment_mode: z.enum(["specific", "round_robin"]).nullable().optional(),
+  reply_assignee_user_id: z.string().uuid().nullable().optional(),
+  reply_assignee_user_ids: z.array(z.string().uuid()).max(50).optional(),
   /** Template do canal oficial. Campanha de texto livre deixa nulo. */
   meta_template_name: z.string().trim().min(1).max(512).nullable().optional(),
   meta_template_language: z.string().trim().min(2).max(15).nullable().optional(),
@@ -66,6 +73,21 @@ export const criarCampanhaSchema = z
     path: ["stage_id"],
   })
   .refine(
+    (c) => c.reply_assignment_mode !== "specific" || !!c.reply_assignee_user_id,
+    {
+      message: "Escolha a pessoa que recebe as respostas desta campanha.",
+      path: ["reply_assignee_user_id"],
+    },
+  )
+  .refine(
+    (c) =>
+      c.reply_assignment_mode !== "round_robin" || (c.reply_assignee_user_ids ?? []).length > 0,
+    {
+      message: "Escolha pelo menos uma pessoa para o rodízio das respostas.",
+      path: ["reply_assignee_user_ids"],
+    },
+  )
+  .refine(
     (c) =>
       c.janela_inicio_hora == null ||
       c.janela_fim_hora == null ||
@@ -87,6 +109,9 @@ export const editarCampanhaSchema = z
     pipeline_id: baseDaCampanha.pipeline_id,
     stage_id: baseDaCampanha.stage_id,
     agent_id: baseDaCampanha.agent_id,
+    reply_assignment_mode: baseDaCampanha.reply_assignment_mode,
+    reply_assignee_user_id: baseDaCampanha.reply_assignee_user_id,
+    reply_assignee_user_ids: baseDaCampanha.reply_assignee_user_ids,
     meta_template_name: baseDaCampanha.meta_template_name,
     meta_template_language: baseDaCampanha.meta_template_language,
     meta_template_values: baseDaCampanha.meta_template_values,

@@ -83,8 +83,10 @@ export const filtroDeAudienciaSchema = z
      */
     min_dias_desde_ultima_campanha: z.number().int().min(0).max(3650).nullable().default(null),
     /**
-     * Exclui quem tem negócio ganho (`crm_leads.status = 'won'`) com `closed_at`
-     * mais recente que N dias. Quem nunca comprou entra. `null` = não filtra.
+     * Exclui quem comprou há menos de N dias. A data é a mais recente entre o
+     * ganho do CRM (`crm_leads.status = 'won'`, `closed_at`) e
+     * `contacts.last_purchase_at` (compra importada de fora). Quem nunca
+     * comprou entra. `null` = não filtra.
      */
     min_dias_desde_ultima_compra: z.number().int().min(0).max(3650).nullable().default(null),
     /** Embaralha os elegíveis na preparação e congela o snapshot nessa ordem. */

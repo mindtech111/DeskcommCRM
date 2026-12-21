@@ -34,7 +34,7 @@ export const dynamic = "force-dynamic";
 const COLUNAS_DA_LISTA =
   "id, name, status, channel_session_id, snapshot_total, snapshot_eligible, snapshot_excluded, " +
   "scheduled_at, started_at, completed_at, cancelled_at, created_at, created_by, " +
-  "pipeline_id, stage_id, agent_id";
+  "pipeline_id, stage_id, agent_id, reply_assignment_mode, reply_assignee_user_id, reply_assignee_user_ids";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -159,6 +159,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       pipeline_id: entrada.pipeline_id ?? null,
       stage_id: entrada.stage_id ?? null,
       agent_id: entrada.agent_id ?? null,
+      reply_assignment_mode: entrada.reply_assignment_mode ?? null,
+      reply_assignee_user_id:
+        entrada.reply_assignment_mode === "specific" ? (entrada.reply_assignee_user_id ?? null) : null,
+      reply_assignee_user_ids:
+        entrada.reply_assignment_mode === "round_robin" ? (entrada.reply_assignee_user_ids ?? []) : [],
       created_by: user.id,
     })
     .select(COLUNAS_DA_LISTA)

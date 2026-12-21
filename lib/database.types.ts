@@ -4643,6 +4643,7 @@ export type Database = {
           is_personal: boolean
           kind: string
           last_activity_at: string | null
+          last_purchase_at: string | null
           locale: string | null
           merged_at: string | null
           name: string | null
@@ -4688,6 +4689,7 @@ export type Database = {
           is_personal?: boolean
           kind?: string
           last_activity_at?: string | null
+          last_purchase_at?: string | null
           locale?: string | null
           merged_at?: string | null
           name?: string | null
@@ -4733,6 +4735,7 @@ export type Database = {
           is_personal?: boolean
           kind?: string
           last_activity_at?: string | null
+          last_purchase_at?: string | null
           locale?: string | null
           merged_at?: string | null
           name?: string | null

@@ -44,6 +44,9 @@ vi.mock("@/hooks/campanhas/useDestinoDaCampanha", () => ({
 vi.mock("@/hooks/channels/useTemplates", () => ({
   useTemplates: () => ({ data: { data: { templates: [] } }, isLoading: false }),
 }));
+vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
+  useAssignableMembers: () => ({ data: [], isLoading: false }),
+}));
 
 const AVISO = /bateu o teto de 20\.000 negócios desta prévia/;
 

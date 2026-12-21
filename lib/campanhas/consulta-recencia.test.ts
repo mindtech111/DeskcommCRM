@@ -106,4 +106,26 @@ describe("recência da audiência", () => {
     expect([...ids]).toEqual(["c-comprou"]);
     expect(ids.has("c-nunca")).toBe(false);
   });
+
+  it("última compra do contato (planilha) entra no mesmo conjunto, mesmo sem ganho no CRM", async () => {
+    const admin = adminFalso({
+      crm_leads: [],
+      contacts: [
+        {
+          id: "c-loja",
+          organization_id: "org-a",
+          created_at: "2026-01-01T00:00:00.000Z",
+          last_purchase_at: "2026-12-18T00:00:00.000Z",
+        },
+        {
+          id: "c-antiga",
+          organization_id: "org-a",
+          created_at: "2026-01-02T00:00:00.000Z",
+          last_purchase_at: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const ids = await contatosComCompraRecente(admin as never, "org-a", 30, agora);
+    expect([...ids]).toEqual(["c-loja"]);
+  });
 });

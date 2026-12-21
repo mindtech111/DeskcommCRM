@@ -182,6 +182,22 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
       </div>
 
+      {m?.comercial && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Numero titulo={t("Consultas")} valor={m.comercial.consultas} />
+          <Numero titulo={t("Vendas")} valor={m.comercial.vendas} />
+          <Card className="p-4">
+            <p className="text-sm text-muted-foreground">{t("Receita")}</p>
+            <p className="text-2xl font-semibold">
+              {(m.comercial.receita_cents / 100).toLocaleString("pt-BR", {
+                style: "currency",
+                currency: "BRL",
+              })}
+            </p>
+          </Card>
+        </div>
+      )}
+
       {m && (
         <Card className="space-y-2 p-4">
           <div className="flex items-baseline justify-between">
@@ -358,7 +374,7 @@ function DestinoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
   const funis = useFunis();
   const agentes = useAgentesPublicados();
-  if (!campanha.pipeline_id && !campanha.agent_id) return null;
+  if (!campanha.pipeline_id && !campanha.agent_id && !campanha.reply_assignment_mode) return null;
 
   const funil = (funis.data ?? []).find((f) => f.id === campanha.pipeline_id);
   const agente = (agentes.data ?? []).find((a) => a.id === campanha.agent_id);
@@ -374,6 +390,16 @@ function DestinoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
       {campanha.agent_id && (
         <p className="text-sm">
           {t("Quem atende a resposta")}: <strong>{agente?.name ?? t("agente indisponível")}</strong>
+        </p>
+      )}
+      {campanha.reply_assignment_mode === "specific" && (
+        <p className="text-sm">
+          {t("Quem recebe as respostas")}: {t("Uma pessoa específica")}
+        </p>
+      )}
+      {campanha.reply_assignment_mode === "round_robin" && (
+        <p className="text-sm">
+          {t("Quem recebe as respostas")}: {t("Rodízio entre a equipe")}
         </p>
       )}
     </Card>

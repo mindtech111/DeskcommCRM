@@ -22,6 +22,8 @@ export const campanhaRespostaHandler: EventHandler = {
   events: ["message.received"],
   async handle(row): Promise<HandlerResult> {
     const contactId = typeof row.payload.contact_id === "string" ? row.payload.contact_id : null;
+    const conversationId =
+      typeof row.payload.conversation_id === "string" ? row.payload.conversation_id : null;
     if (!contactId) {
       return {
         consumer_key: CAMPANHA_RESPOSTA_HANDLER_KEY,
@@ -34,6 +36,7 @@ export const campanhaRespostaHandler: EventHandler = {
       const resumo = await aplicarRespostaNaCampanha(createAdminClient(), {
         organizationId: row.organization_id,
         contactId,
+        conversationId,
         // A hora da MENSAGEM, não a do consumo: o drain pode rodar minutos
         // depois, e usar `now()` faria uma resposta na borda da janela de 72h
         // cair fora por causa do atraso da fila.
@@ -45,7 +48,7 @@ export const campanhaRespostaHandler: EventHandler = {
         // toda instalação que não está prospectando. Marcar `ok` ali encheria o
         // log de sucesso sobre nada feito.
         status: resumo.atribuiu || resumo.optOut > 0 ? "ok" : "skipped",
-        detail: `atribuiu=${resumo.atribuiu} opt_out=${resumo.optOut}`,
+        detail: `atribuiu=${resumo.atribuiu} opt_out=${resumo.optOut} destino=${resumo.destino ?? "nada"}`,
       };
     } catch (err) {
       return {

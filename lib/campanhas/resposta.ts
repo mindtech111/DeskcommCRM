@@ -33,6 +33,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ATRIBUICAO_PADRAO_HORAS, janelaDeAtribuicaoMs, lerConfiguracao } from "./configuracao";
+import { aplicarDestinoDaRespostaDaCampanha } from "./resposta-no-funil";
 
 /**
  * Janela de atribuição de resposta — o DEFAULT.
@@ -53,6 +54,7 @@ export interface DestinatarioCandidato {
   status: string;
   sent_at: string | null;
   replied_at: string | null;
+  campaign_id?: string;
 }
 
 /**
@@ -96,6 +98,8 @@ export interface ResumoDaResposta {
   atribuiu: boolean;
   /** Quantos destinatários pendentes foram fechados por opt-out. */
   optOut: number;
+  /** Card movido, criado ou mantido depois da resposta. */
+  destino?: "manter" | "mover" | "criar" | "nada";
 }
 
 /**
@@ -108,7 +112,12 @@ export interface ResumoDaResposta {
  */
 export async function aplicarRespostaNaCampanha(
   admin: SupabaseClient,
-  entrada: { organizationId: string; contactId: string; recebidoEm: Date },
+  entrada: {
+    organizationId: string;
+    contactId: string;
+    recebidoEm: Date;
+    conversationId?: string | null;
+  },
 ): Promise<ResumoDaResposta> {
   const { organizationId, contactId, recebidoEm } = entrada;
 
@@ -140,7 +149,7 @@ export async function aplicarRespostaNaCampanha(
 
   const { data, error } = await admin
     .from("campaign_recipients")
-    .select("id, status, sent_at, replied_at")
+    .select("id, status, sent_at, replied_at, campaign_id")
     .eq("organization_id", organizationId)
     .eq("contact_id", contactId)
     .is("replied_at", null)
@@ -168,7 +177,21 @@ export async function aplicarRespostaNaCampanha(
   }
 
   const optOut = await fecharPorOptOut(admin, organizationId, contactId, recebidoEm);
-  return { atribuiu, optOut };
+
+  // Destino do card e atendente: só quando ESTA resposta fechou um envio.
+  // Evento repetido não move o card de novo nem avança o rodízio.
+  let destino: ResumoDaResposta["destino"];
+  if (atribuiu && alvo?.campaign_id) {
+    const resumo = await aplicarDestinoDaRespostaDaCampanha(admin, {
+      organizationId,
+      contactId,
+      conversationId: entrada.conversationId ?? null,
+      campaignId: alvo.campaign_id,
+    });
+    destino = resumo.acao;
+  }
+
+  return { atribuiu, optOut, destino };
 }
 
 /**

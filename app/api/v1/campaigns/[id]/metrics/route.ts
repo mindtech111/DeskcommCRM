@@ -19,6 +19,8 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { progresso, taxasDaCampanha, type ContagemDaCampanha } from "@/lib/campanhas/metricas";
+import { agregarResultadoComercial } from "@/lib/campanhas/resultado-comercial";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 
@@ -40,13 +42,16 @@ export async function GET(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("campaign_recipients")
-    .select("status, eligibility_status, sent_at, delivered_at, read_at, replied_at, opted_out_at")
+    .select(
+      "contact_id, status, eligibility_status, sent_at, delivered_at, read_at, replied_at, opted_out_at",
+    )
     .eq("organization_id", authz.org.orgId)
     .eq("campaign_id", id)
     .limit(TETO);
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
   const linhas = (data ?? []) as unknown as Array<{
+    contact_id: string;
     status: string;
     eligibility_status: string;
     sent_at: string | null;
@@ -87,11 +92,49 @@ export async function GET(
     optOut: linhas.filter((l) => l.opted_out_at !== null).length,
   };
 
+  const enviados = linhas
+    .filter((l) => l.sent_at !== null)
+    .map((l) => ({ contact_id: l.contact_id, sent_at: l.sent_at as string }));
+  const ids = [...new Set(enviados.map((e) => e.contact_id))];
+
+  let consultas: Array<{ contact_id: string | null; status: string; created_at: string }> = [];
+  let vendas: Array<{
+    contact_id: string | null;
+    status: string;
+    closed_at: string | null;
+    value_cents: number | null;
+  }> = [];
+  if (ids.length > 0) {
+    const agenda = await buscaEmLotes(ids, async (lote) => {
+      const { data: pagina, error: erro } = await supabase
+        .from("calendar_appointments")
+        .select("contact_id, status, created_at")
+        .eq("organization_id", authz.org.orgId)
+        .in("contact_id", lote);
+      return { data: pagina, error: erro };
+    });
+    if (agenda.error) return fail("internal_error", agenda.error.message, 500, { requestId });
+    consultas = (agenda.data ?? []) as typeof consultas;
+
+    const ganhos = await buscaEmLotes(ids, async (lote) => {
+      const { data: pagina, error: erro } = await supabase
+        .from("crm_leads")
+        .select("contact_id, status, closed_at, value_cents")
+        .eq("organization_id", authz.org.orgId)
+        .eq("status", "won")
+        .in("contact_id", lote);
+      return { data: pagina, error: erro };
+    });
+    if (ganhos.error) return fail("internal_error", ganhos.error.message, 500, { requestId });
+    vendas = (ganhos.data ?? []) as typeof vendas;
+  }
+
   return ok(
     {
       contagem: c,
       taxas: taxasDaCampanha(c),
       progresso: progresso(c),
+      comercial: agregarResultadoComercial(enviados, consultas, vendas),
       parcial: linhas.length >= TETO,
     },
     { requestId },

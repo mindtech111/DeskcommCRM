@@ -36,6 +36,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { DESCRICAO_DA_VARIAVEL, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
 import { ModeloOficialDaCampanha } from "@/components/campanhas/ModeloOficialDaCampanha";
+import { AtribuicaoHumanaDaResposta } from "@/components/campanhas/AtribuicaoHumanaDaResposta";
 import { LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 
 export function EditarCampanha({ id }: { id: string }) {
@@ -62,6 +63,9 @@ export function EditarCampanha({ id }: { id: string }) {
   const [funil, setFunil] = useState("");
   const [etapa, setEtapa] = useState("");
   const [agente, setAgente] = useState("");
+  const [modoResposta, setModoResposta] = useState<"" | "specific" | "round_robin">("");
+  const [atendenteResposta, setAtendenteResposta] = useState("");
+  const [poolResposta, setPoolResposta] = useState<string[]>([]);
   const [carregado, setCarregado] = useState(false);
   const [modeloNome, setModeloNome] = useState("");
   const [modeloIdioma, setModeloIdioma] = useState("pt_BR");
@@ -117,6 +121,9 @@ export function EditarCampanha({ id }: { id: string }) {
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
+    setModoResposta(c.reply_assignment_mode ?? "");
+    setAtendenteResposta(c.reply_assignee_user_id ?? "");
+    setPoolResposta(c.reply_assignee_user_ids ?? []);
     setCarregado(true);
   }, [campanha.data, carregado]);
 
@@ -445,6 +452,14 @@ export function EditarCampanha({ id }: { id: string }) {
             ))}
           </select>
         </div>
+        <AtribuicaoHumanaDaResposta
+          modo={modoResposta}
+          atendenteId={atendenteResposta}
+          pool={poolResposta}
+          onModo={setModoResposta}
+          onAtendente={setAtendenteResposta}
+          onPool={setPoolResposta}
+        />
       </Card>
 
       <Card className="space-y-4 p-4">
@@ -513,6 +528,9 @@ export function EditarCampanha({ id }: { id: string }) {
               pipeline_id: funil || null,
               stage_id: etapa || null,
               agent_id: agente || null,
+              reply_assignment_mode: modoResposta || null,
+              reply_assignee_user_id: modoResposta === "specific" ? atendenteResposta || null : null,
+              reply_assignee_user_ids: modoResposta === "round_robin" ? poolResposta : [],
             });
             router.push(`/app/campaigns/${id}`);
           }}
