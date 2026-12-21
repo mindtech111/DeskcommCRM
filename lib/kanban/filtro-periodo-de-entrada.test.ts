@@ -37,7 +37,7 @@ describe("filtro do funil por período de entrada", () => {
   ];
 
   it("o dia de entrada é o dia local, não o dia UTC", () => {
-    expect(diaDeEntrada(leads[0])).toBe("2026-11-30");
+    expect(diaDeEntrada(leads[0]!)).toBe("2026-11-30");
   });
 
   it("mês inteiro, limites inclusivos", () => {
