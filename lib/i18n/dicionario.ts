@@ -16636,6 +16636,28 @@ export const DICIONARIO: Traducoes = {
   "Este modelo está em uso. Apagar assim mesmo?": {
     es: "Esta plantilla está en uso. ¿Eliminarla de todos modos?",
   },
+  // Campanhas: paridade com a Revi (dez/2026).
+  "Custo estimado na Meta": { es: "Costo estimado en Meta" },
+  "entregues × R$ 0,3217, tabela de marketing da Meta para o Brasil": { es: "entregados × R$ 0,3217, tabla de marketing de Meta para Brasil" },
+  "Exportar erros de envio (CSV)": { es: "Exportar errores de envío (CSV)" },
+  "Exportar bloqueados (CSV)": { es: "Exportar bloqueados (CSV)" },
+  "Usar este público em nova campanha": { es: "Usar este público en una nueva campaña" },
+  "Qualidade do número": { es: "Calidad del número" },
+  "não foi possível ler": { es: "no se pudo leer" },
+  "limite": { es: "límite" },
+  "Copiar o público de uma campanha anterior": { es: "Copiar el público de una campaña anterior" },
+  "Começar do zero": { es: "Empezar desde cero" },
+  "Pular quem já recebeu estes modelos": { es: "Omitir a quien ya recibió estas plantillas" },
+  "nome_do_modelo, outro_modelo": { es: "nombre_de_plantilla, otra_plantilla" },
+  "O modelo desta campanha entra sozinho. Separe outros nomes por vírgula.": { es: "La plantilla de esta campaña se incluye sola. Separa otros nombres con comas." },
+  "Data de envio": { es: "Fecha de envío" },
+  "Razão do erro": { es: "Motivo del error" },
+  "Razão do bloqueio": { es: "Motivo del bloqueo" },
+  "Tipo de exportação inválido.": { es: "Tipo de exportación no válido." },
+  "Campanha não encontrada.": { es: "Campaña no encontrada." },
+  "Já recebeu este modelo de mensagem": { es: "Ya recibió esta plantilla de mensaje" },
+  "Pediu para não receber mais": { es: "Pidió no recibir más" },
+  "Sem classificação ainda": { es: "Sin clasificación todavía" },
 };
 
 

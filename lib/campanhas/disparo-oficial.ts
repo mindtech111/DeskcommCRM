@@ -12,6 +12,19 @@ import { renderizar, type ValoresDoDestinatario } from "./renderizador";
 /** Meia-noite a meia-noite no horário de Brasília, como o teto pede. */
 export const FUSO_DO_LIMITE_DIARIO = "America/Sao_Paulo";
 
+/**
+ * Preço de UMA mensagem de marketing entregue no Brasil, em reais, pela tabela
+ * da Meta vigente desde 01/10/2026. Serve só para ESTIMAR o custo na tela (o
+ * valor cobrado é o da fatura da Meta, no cartão da clínica). Trocar aqui
+ * quando a Meta mudar a tabela.
+ */
+export const PRECO_MARKETING_META_BRL = 0.3217;
+
+/** Custo estimado: a Meta cobra a mensagem de marketing quando ela é ENTREGUE. */
+export function custoEstimadoDaCampanha(entregues: number): number {
+  return Math.round(Math.max(0, entregues) * PRECO_MARKETING_META_BRL * 100) / 100;
+}
+
 /** Teto diário de fábrica do disparo por modelo, quando a campanha não escolheu. */
 export const LIMITE_DIARIO_PADRAO = 250;
 

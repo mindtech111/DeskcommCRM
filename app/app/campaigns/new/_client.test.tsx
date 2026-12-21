@@ -26,11 +26,16 @@ const previa = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
   useCriarCampanha: () => ({ mutateAsync: vi.fn(), isPending: false }),
   usePreviaDaAudiencia: () => previa,
+  // A lista de campanhas anteriores alimenta "Copiar o público de uma campanha".
+  useCampanhas: () => ({ data: [], isLoading: false }),
 }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [], isLoading: false }),

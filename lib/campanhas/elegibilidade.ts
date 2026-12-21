@@ -102,6 +102,8 @@ export interface ContextoDaClassificacao {
   campanhaRecente?: ReadonlySet<string>;
   /** Tem negócio ganho mais recente do que o filtro pede. */
   compraRecente?: ReadonlySet<string>;
+  /** Já recebeu um dos modelos que o filtro manda pular. */
+  modeloJaRecebido?: ReadonlySet<string>;
   /**
    * Hashes da lista de exclusão da operação (migration 0376). Decisão de quem
    * opera, diferente do opt-out: aqui não se silencia o atendimento.
@@ -164,6 +166,10 @@ export function classificarAudiencia(
     }
     if (ctx.compraRecente?.has(candidato.contactId)) {
       excluir("compra_recente");
+      continue;
+    }
+    if (ctx.modeloJaRecebido?.has(candidato.contactId)) {
+      excluir("modelo_ja_recebido");
       continue;
     }
     const endereco = candidato.telefone!.trim();

@@ -19,6 +19,7 @@ import { useState } from "react";
 
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
 import { Button } from "@/components/ui/button";
+import { custoEstimadoDaCampanha } from "@/lib/campanhas/disparo-oficial";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -180,6 +181,33 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
         <Numero titulo={t("Entregues")} valor={m?.contagem.entregues ?? 0} />
         <Numero titulo={t("Responderam")} valor={m?.contagem.responderam ?? 0} />
+      </div>
+
+      {c.meta_template_name ? (
+        <p className="text-sm text-muted-foreground">
+          {t("Custo estimado na Meta")}:{" "}
+          <strong>
+            {custoEstimadoDaCampanha(m?.contagem.entregues ?? 0).toLocaleString("pt-BR", {
+              style: "currency",
+              currency: "BRL",
+            })}
+          </strong>{" "}
+          ({t("entregues × R$ 0,3217, tabela de marketing da Meta para o Brasil")})
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" asChild>
+          <a href={`/api/v1/campaigns/${c.id}/recipients/export?tipo=erros`}>{t("Exportar erros de envio (CSV)")}</a>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <a href={`/api/v1/campaigns/${c.id}/recipients/export?tipo=bloqueados`}>
+            {t("Exportar bloqueados (CSV)")}
+          </a>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href={`/app/campaigns/new?copiar=${c.id}`}>{t("Usar este público em nova campanha")}</Link>
+        </Button>
       </div>
 
       {m?.comercial && (

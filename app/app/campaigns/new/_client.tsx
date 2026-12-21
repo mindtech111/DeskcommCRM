@@ -15,15 +15,21 @@
  * A prévia do público fica ao lado do filtro, e não depois: o número que o
  * operador precisa ver antes de apertar é "quantas pessoas isto pega".
  */
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useCriarCampanha, usePreviaDaAudiencia } from "@/hooks/campanhas/useCampanhas";
+import {
+  useCampanhas,
+  useCriarCampanha,
+  usePreviaDaAudiencia,
+  type CampanhaDetalhada,
+} from "@/hooks/campanhas/useCampanhas";
+import { apiClient } from "@/lib/api/client";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
@@ -49,6 +55,8 @@ export function NovaCampanha() {
   const [minDiasCampanha, setMinDiasCampanha] = useState("");
   const [minDiasCompra, setMinDiasCompra] = useState("");
   const [selecaoAleatoria, setSelecaoAleatoria] = useState(false);
+  const [modelosAPular, setModelosAPular] = useState("");
+  const [copiadoDe, setCopiadoDe] = useState("");
   const [volumeDiario, setVolumeDiario] = useState("");
   const [limite, setLimite] = useState("100");
   const [texto, setTexto] = useState("");
@@ -87,6 +95,7 @@ export function NovaCampanha() {
       min_dias_desde_ultima_campanha: minDiasCampanha === "" ? null : Number(minDiasCampanha),
       min_dias_desde_ultima_compra: minDiasCompra === "" ? null : Number(minDiasCompra),
       selecao_aleatoria: selecaoAleatoria,
+      excluir_quem_recebeu_modelos: listar(modelosAPular),
       volume_diario: volumeDiario ? Number(volumeDiario) : null,
     }),
     [
@@ -99,9 +108,46 @@ export function NovaCampanha() {
       minDiasCampanha,
       minDiasCompra,
       selecaoAleatoria,
+      modelosAPular,
       volumeDiario,
     ],
   );
+
+  // "Copiar filtros" / "Aplicar segmentação" da Revi: o público de uma campanha
+  // anterior vira o ponto de partida desta. Copia só o recorte — texto, número e
+  // modelo continuam sendo escolha desta campanha.
+  const anteriores = useCampanhas({ limit: 50 });
+  const params = useSearchParams();
+  const copiarDaUrl = params?.get("copiar") ?? "";
+  async function copiarPublico(id: string) {
+    if (!id) {
+      setCopiadoDe("");
+      return;
+    }
+    const { data } = await apiClient.get<{ data: CampanhaDetalhada }>(`/api/v1/campaigns/${id}`);
+    const f = (data.audience_filter ?? {}) as Record<string, unknown>;
+    const lista = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : "");
+    const numero = (v: unknown) => (typeof v === "number" ? String(v) : "");
+    const funis = Array.isArray(f.funis) ? (f.funis as string[]) : [];
+    const etapasF = Array.isArray(f.etapas) ? (f.etapas as string[]) : [];
+    setComAlgumaTag(lista(f.com_alguma_tag));
+    setSemTags(lista(f.sem_tags));
+    setSemInteracao(numero(f.sem_interacao_ha_dias));
+    setFunilDoPublico(funis[0] ?? "");
+    setEtapaDoPublico(etapasF[0] ?? "");
+    setLimite(numero(f.limite) || "100");
+    setMinDiasCampanha(numero(f.min_dias_desde_ultima_campanha));
+    setMinDiasCompra(numero(f.min_dias_desde_ultima_compra));
+    setSelecaoAleatoria(f.selecao_aleatoria === true);
+    setModelosAPular(lista(f.excluir_quem_recebeu_modelos));
+    setVolumeDiario(numero(f.volume_diario));
+    setCopiadoDe(id);
+  }
+  useEffect(() => {
+    if (copiarDaUrl) void copiarPublico(copiarDaUrl);
+    // Só a chegada pela URL dispara a cópia; a função muda a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [copiarDaUrl]);
 
   const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
   const exigeModelo = canalEscolhido?.requires_templates === true;
@@ -272,6 +318,24 @@ export function NovaCampanha() {
 
       <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Público")}</h2>
+        <div className="space-y-2">
+          <Label htmlFor="copiar-publico">{t("Copiar o público de uma campanha anterior")}</Label>
+          <select
+            id="copiar-publico"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            value={copiadoDe}
+            onChange={(e) => void copiarPublico(e.target.value)}
+          >
+            <option value="">{t("Começar do zero")}</option>
+            {(anteriores.data?.pages ?? [])
+              .flatMap((p) => p.data)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+        </div>
         <p className="text-sm text-muted-foreground">
           {t(
             "Escolha pelo menos um critério — uma lista sem recorte ninguém confere antes de apertar.",
@@ -398,6 +462,18 @@ export function NovaCampanha() {
               </p>
             </div>
           )}
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="modelos-a-pular">{t("Pular quem já recebeu estes modelos")}</Label>
+            <Input
+              id="modelos-a-pular"
+              placeholder={t("nome_do_modelo, outro_modelo")}
+              value={modelosAPular}
+              onChange={(e) => setModelosAPular(e.target.value)}
+            />
+            <p className="text-sm text-muted-foreground">
+              {t("O modelo desta campanha entra sozinho. Separe outros nomes por vírgula.")}
+            </p>
+          </div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <input
               id="selecao-aleatoria"
@@ -413,7 +489,13 @@ export function NovaCampanha() {
             type="button"
             variant="outline"
             disabled={!temCriterio || previa.isPending}
-            onClick={() => previa.mutate({ audience_filter: filtro, message_body: texto })}
+            onClick={() =>
+              previa.mutate({
+                audience_filter: filtro,
+                message_body: texto,
+                meta_template_name: exigeModelo && modeloNome.trim() ? modeloNome.trim() : null,
+              })
+            }
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
           </Button>

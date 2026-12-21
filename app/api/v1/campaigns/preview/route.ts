@@ -55,6 +55,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       corpo: parsed.data.message_body,
       agora: new Date(),
       campanhaId: parsed.data.campaign_id,
+      modeloDaCampanha: parsed.data.meta_template_name ?? null,
     });
     return ok(
       {

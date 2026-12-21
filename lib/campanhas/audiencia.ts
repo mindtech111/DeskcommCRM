@@ -92,6 +92,13 @@ export const filtroDeAudienciaSchema = z
     /** Embaralha os elegíveis na preparação e congela o snapshot nessa ordem. */
     selecao_aleatoria: z.boolean().default(false),
     /**
+     * Exclui quem já recebeu (`sent_at` preenchido) alguma campanha que usou um
+     * destes modelos da Meta (`campaigns.meta_template_name`), em qualquer data.
+     * É a regra "Ocultar clientes que já receberam os templates" da Revi: o
+     * modelo da própria campanha entra sozinho na preparação.
+     */
+    excluir_quem_recebeu_modelos: z.array(z.string().trim().min(1).max(512)).max(50).default([]),
+    /**
      * Quantos contatos saem por dia. Gravado também em `campaigns.daily_limit`
      * para o motor do disparo. `null` = sem volume próprio.
      */
@@ -139,6 +146,7 @@ export const FILTRO_VAZIO = {
   min_dias_desde_ultima_campanha: null,
   min_dias_desde_ultima_compra: null,
   selecao_aleatoria: false,
+  excluir_quem_recebeu_modelos: [],
   volume_diario: null,
 } satisfies FiltroDeAudiencia;
 

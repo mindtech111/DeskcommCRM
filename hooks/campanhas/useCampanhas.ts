@@ -192,6 +192,7 @@ export function usePreviaDaAudiencia() {
       audience_filter: Record<string, unknown>;
       message_body: string;
       campaign_id?: string;
+      meta_template_name?: string | null;
     }) => (await apiClient.post<{ data: PreviaDaAudiencia }>("/api/v1/campaigns/preview", corpo)).data,
     onError: (err) => showApiError(err),
   });
@@ -217,5 +218,23 @@ export function useEditarCampanha(id: string) {
       void qc.invalidateQueries({ queryKey: ["campanhas"] });
     },
     onError: (err) => showApiError(err),
+  });
+}
+
+export interface QualidadeDoNumero {
+  channel_session_id: string;
+  telefone: string | null;
+  qualidade: string | null;
+  limite: string | null;
+  erro: string | null;
+}
+
+/** "Qualidade do nº" dos números oficiais, lida na Meta a cada 10 minutos. */
+export function useQualidadeDosNumeros() {
+  return useQuery({
+    queryKey: ["campanhas", "qualidade"],
+    queryFn: async () =>
+      (await apiClient.get<{ data: QualidadeDoNumero[] }>("/api/v1/campaigns/qualidade")).data,
+    staleTime: 10 * 60_000,
   });
 }
