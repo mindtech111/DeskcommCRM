@@ -14,7 +14,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PontoDaEtiqueta } from "@/components/tags/PontoDaEtiqueta";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useAssignableAgents } from "@/hooks/kanban/useAssignableAgents";
@@ -25,6 +27,7 @@ import {
   agentOwnerFilter,
   marcadoresDoFiltro,
   parseAgentOwnerFilter,
+  periodoDoMes,
   type LeadFilters,
 } from "@/lib/kanban/filters";
 import { categoriaDoMotivo } from "@/lib/leads/motivos-de-perda-do-funil";
@@ -50,8 +53,41 @@ const STATUS_OPTIONS: Array<{ value: NonNullable<LeadFilters["status"]>; label: 
   { value: "lost", label: "Perdidos" },
 ];
 
+/** `AAAA-MM-DD` como data local (meia-noite daqui, não UTC). */
+function dataLocal(dia: string): Date {
+  const [a = 1970, m = 1, d = 1] = dia.split("-").map(Number);
+  return new Date(a, m - 1, d);
+}
+
+/**
+ * O rótulo do período de entrada: o mês inteiro vira "dez. de 2026"; qualquer
+ * outro recorte, "01/12 – 21/12". Um lado só: "desde 01/12" / "até 21/12".
+ */
+function rotuloDoPeriodo(
+  f: Pick<LeadFilters, "createdFrom" | "createdTo">,
+  tag: string,
+  t: (s: string) => string,
+): string {
+  const { createdFrom: de, createdTo: ate } = f;
+  if (!de && !ate) return t("Todo o período");
+  const curto = new Intl.DateTimeFormat(tag, { day: "2-digit", month: "2-digit" });
+  if (de && ate) {
+    const mesInteiro = periodoDoMes(0, dataLocal(de));
+    if (mesInteiro.createdFrom === de && mesInteiro.createdTo === ate) {
+      return new Intl.DateTimeFormat(tag, { month: "short", year: "numeric" }).format(
+        dataLocal(de),
+      );
+    }
+    return `${curto.format(dataLocal(de))} – ${curto.format(dataLocal(ate))}`;
+  }
+  return de
+    ? `${t("desde")} ${curto.format(dataLocal(de))}`
+    : `${t("até")} ${curto.format(dataLocal(ate!))}`;
+}
+
 export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps) {
   const t = useT();
+  const tagDeIdioma = useTagDeIdioma();
   const user = useUser();
   const { data: members } = useAssignableMembers(true);
   const { data: agents } = useAssignableAgents(true);
@@ -378,10 +414,88 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         {t("Apenas atrasados")}
       </label>
 
+      {/*
+        Período de ENTRADA do lead (created_at), pedido da operação para ver o
+        funil "dos leads que chegaram neste mês". Os atalhos cobrem o uso
+        comum; os dois campos de data abrem o calendário do navegador para
+        qualquer recorte.
+      */}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(
+              (filters.createdFrom || filters.createdTo) && "border-accent bg-accent/10",
+            )}
+          >
+            {t("Entrada")}: {rotuloDoPeriodo(filters, tagDeIdioma, t)}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-72 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onChange({ ...filters, ...periodoDoMes(0) })}
+            >
+              {t("Este mês")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onChange({ ...filters, ...periodoDoMes(-1) })}
+            >
+              {t("Mês passado")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                onChange({ ...filters, createdFrom: undefined, createdTo: undefined })
+              }
+            >
+              {t("Todo o período")}
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>{t("De")}</span>
+              <Input
+                type="date"
+                value={filters.createdFrom ?? ""}
+                max={filters.createdTo || undefined}
+                onChange={(e) =>
+                  onChange({ ...filters, createdFrom: e.target.value || undefined })
+                }
+                className="h-9"
+              />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>{t("Até")}</span>
+              <Input
+                type="date"
+                value={filters.createdTo ?? ""}
+                min={filters.createdFrom || undefined}
+                onChange={(e) =>
+                  onChange({ ...filters, createdTo: e.target.value || undefined })
+                }
+                className="h-9"
+              />
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Mostra só os leads que entraram no funil nesse período.")}
+          </p>
+        </PopoverContent>
+      </Popover>
+
       {(filters.search ||
         filters.owner ||
         marcadoresEscolhidos.length > 0 ||
         filters.overdueOnly ||
+        filters.createdFrom ||
+        filters.createdTo ||
         filters.lostReason ||
         filters.lostCategory ||
         (filters.status && filters.status !== "all")) && (

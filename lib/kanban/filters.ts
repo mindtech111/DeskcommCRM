@@ -67,6 +67,37 @@ export interface LeadFilters {
   lostReason?: string;
   /** A categoria do motivo de perda (issue #1537), resolvida no funil. */
   lostCategory?: string;
+  /**
+   * Período de ENTRADA do lead no funil (`created_at`), como dias `AAAA-MM-DD`
+   * no fuso de quem olha, os dois inclusivos. Um lado só vale ("desde",
+   * "até"). O dia do card sai pela mesma conta do "hoje" (`diaDeHojeLocal`):
+   * um lead criado às 22h de 30/11 em Brasília é de novembro, não de dezembro
+   * como o `created_at` em UTC diria.
+   */
+  createdFrom?: string;
+  createdTo?: string;
+}
+
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Só um dia `AAAA-MM-DD` passa; o resto da URL colada à mão vira "sem limite". */
+export function diaDoFiltro(valor: string | null | undefined): string | undefined {
+  return valor && DIA.test(valor) ? valor : undefined;
+}
+
+/** O dia local em que o lead entrou. */
+export function diaDeEntrada(lead: Pick<Lead, "created_at">): string {
+  return diaDeHojeLocal(new Date(lead.created_at));
+}
+
+/** Primeiro e último dia do mês de `referencia`, deslocado `meses` (0 = este). */
+export function periodoDoMes(
+  meses = 0,
+  referencia: Date = new Date(),
+): { createdFrom: string; createdTo: string } {
+  const inicio = new Date(referencia.getFullYear(), referencia.getMonth() + meses, 1);
+  const fim = new Date(referencia.getFullYear(), referencia.getMonth() + meses + 1, 0);
+  return { createdFrom: diaDeHojeLocal(inicio), createdTo: diaDeHojeLocal(fim) };
 }
 
 /**
@@ -126,6 +157,8 @@ export function filtersFromParams(
     overdueOnly: sp.get("overdue") === "1" || undefined,
     lostReason: sp.get("motivo") ?? undefined,
     lostCategory: sp.get("categoria") ?? undefined,
+    createdFrom: diaDoFiltro(sp.get("de")),
+    createdTo: diaDoFiltro(sp.get("ate")),
   };
 }
 
@@ -141,6 +174,8 @@ export function filtersToParams(f: LeadFilters): string {
   if (f.overdueOnly) p.set("overdue", "1");
   if (f.lostReason) p.set("motivo", f.lostReason);
   if (f.lostCategory) p.set("categoria", f.lostCategory);
+  if (diaDoFiltro(f.createdFrom)) p.set("de", f.createdFrom!);
+  if (diaDoFiltro(f.createdTo)) p.set("ate", f.createdTo!);
   return p.toString();
 }
 
@@ -169,6 +204,8 @@ export function applyFilters(
   // cada linha pagaria uma normalização por card — a lista do funil é pequena
   // hoje e não precisa de um laço que cresce com ela.
   const marcadores = marcadoresDoFiltro(f.tag);
+  const desde = diaDoFiltro(f.createdFrom);
+  const ate = diaDoFiltro(f.createdTo);
   // ⚠️ E/OU (#1274). O funil filtra no CLIENTE, então não há `cs`/`ov` para
   // delegar: a semântica é reimplementada aqui, e ela tem de ser a MESMA que a do
   // servidor (`lib/inbox/marcador-da-conversa.ts`).
@@ -237,6 +274,11 @@ export function applyFilters(
       const valor = l.value_cents ?? 0;
       if (typeof f.valueCentsMin === "number" && valor < f.valueCentsMin) return false;
       if (typeof f.valueCentsMax === "number" && valor > f.valueCentsMax) return false;
+    }
+    if (desde || ate) {
+      const dia = diaDeEntrada(l);
+      if (desde && dia < desde) return false;
+      if (ate && dia > ate) return false;
     }
     if (f.overdueOnly) {
       if (l.status !== "open") return false;

@@ -1701,6 +1701,13 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Kanban ───
   "Apenas atrasados": { es: "Solo atrasados" },
+  // Funil: filtro por período de entrada (dez/2026).
+  "Este mês": { es: "Este mes" },
+  "Mês passado": { es: "Mes pasado" },
+  desde: { es: "desde" },
+  "Mostra só os leads que entraram no funil nesse período.": {
+    es: "Muestra solo los leads que entraron al embudo en ese período.",
+  },
   "Sem responsável": { es: "Sin responsable" },
   "Editar campos": { es: "Editar campos" },
   "Linha do tempo": { es: "Línea de tiempo" },
