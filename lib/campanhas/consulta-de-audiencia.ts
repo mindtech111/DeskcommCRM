@@ -494,6 +494,47 @@ export async function contatosComCampanhaRecente(
 }
 
 /**
+ * Contatos que já receberam (mensagem saiu: `sent_at` preenchido) alguma
+ * campanha desta organização que usou um destes modelos da Meta. Sem janela de
+ * tempo: é "nunca mais este texto para esta pessoa", como na Revi.
+ */
+export async function contatosQueReceberamModelos(
+  admin: SupabaseClient,
+  organizationId: string,
+  modelos: readonly string[],
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (modelos.length === 0) return ids;
+  const { data: campanhas, error } = await admin
+    .from("campaigns")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .in("meta_template_name", [...modelos]);
+  if (error) throw new Error(`audiência: campanhas do modelo — ${error.message}`);
+  const campanhaIds = (campanhas ?? []).map((c) => (c as { id: string }).id);
+  if (campanhaIds.length === 0) return ids;
+  let cursor: string | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("campaign_recipients")
+      .select("id, contact_id")
+      .eq("organization_id", organizationId)
+      .in("campaign_id", campanhaIds)
+      .not("sent_at", "is", null)
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (cursor) consulta = consulta.gt("id", cursor);
+    const { data, error: erroDest } = await consulta;
+    if (erroDest) throw new Error(`audiência: modelo já recebido — ${erroDest.message}`);
+    const lidas = (data ?? []) as Array<{ id: string; contact_id: string }>;
+    if (lidas.length === 0) break;
+    cursor = lidas[lidas.length - 1]!.id;
+    for (const linha of lidas) ids.add(linha.contact_id);
+  }
+  return ids;
+}
+
+/**
  * Contatos cuja última compra caiu dentro da janela. A data é a mais recente
  * entre o ganho do CRM e `contacts.last_purchase_at`. Quem nunca comprou não
  * aparece aqui — e por isso entra no recorte.

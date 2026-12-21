@@ -177,6 +177,7 @@ export async function prepararAcao(
       corpo: c.message_body ?? "",
       contentVersion: c.content_version,
       agora,
+      modeloDaCampanha: c.meta_template_name,
     });
     if (resumo.total === 0) {
       await voltarAoRascunho(admin, c.id, "audiencia_vazia");

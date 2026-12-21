@@ -14,11 +14,18 @@ import { EmptyState } from "@/components/empty";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCampanhas } from "@/hooks/campanhas/useCampanhas";
+import { useCampanhas, useQualidadeDosNumeros } from "@/hooks/campanhas/useCampanhas";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { Megaphone, Plus } from "@/lib/ui/icons";
 import { STATUS_DA_CAMPANHA } from "@/lib/campanhas/tipos";
+
+const ROTULO_DA_QUALIDADE: Record<string, string> = {
+  GREEN: "Alta",
+  YELLOW: "Média",
+  RED: "Baixa",
+  UNKNOWN: "Sem classificação ainda",
+};
 
 export function ListaDeCampanhas() {
   const t = useT();
@@ -28,6 +35,7 @@ export function ListaDeCampanhas() {
   const filtros = useMemo(() => ({ status: status || undefined, limit: 30 }), [status]);
   const q = useCampanhas(filtros);
   const campanhas = useMemo(() => q.data?.pages.flatMap((p) => p.data) ?? [], [q.data]);
+  const qualidade = useQualidadeDosNumeros();
 
   return (
     <div className="space-y-4 p-6">
@@ -50,6 +58,19 @@ export function ListaDeCampanhas() {
         </Button>
         </div>
       </header>
+
+      {(qualidade.data ?? []).length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {(qualidade.data ?? []).map((n) => (
+            <Card key={n.channel_session_id} className="p-3 text-sm">
+              <span className="text-muted-foreground">{t("Qualidade do número")}</span>{" "}
+              {n.telefone ? `${n.telefone} · ` : ""}
+              <strong>{n.erro ? t("não foi possível ler") : t(ROTULO_DA_QUALIDADE[n.qualidade ?? ""] ?? n.qualidade ?? "—")}</strong>
+              {n.limite ? ` · ${t("limite")} ${n.limite}` : ""}
+            </Card>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
         <label className="text-sm text-muted-foreground" htmlFor="filtro-status">

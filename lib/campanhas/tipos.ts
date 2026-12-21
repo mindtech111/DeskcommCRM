@@ -82,6 +82,8 @@ export const MOTIVOS_DE_EXCLUSAO = [
   "campanha_recente",
   /** Tem negócio ganho mais recente do que o filtro pede. */
   "compra_recente",
+  /** Já recebeu um dos modelos que o filtro manda pular. */
+  "modelo_ja_recebido",
 ] as const;
 
 export type MotivoDeExclusao = (typeof MOTIVOS_DE_EXCLUSAO)[number];
@@ -101,4 +103,5 @@ export const TEXTO_DA_EXCLUSAO: Record<MotivoDeExclusao, string> = {
   contato_pessoal: "Contato marcado como pessoal",
   campanha_recente: "Recebeu outra campanha há pouco tempo",
   compra_recente: "Comprou há pouco tempo",
+  modelo_ja_recebido: "Já recebeu este modelo de mensagem",
 };

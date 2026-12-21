@@ -123,6 +123,8 @@ export const previaSchema = z.object({
   audience_filter: filtroDeAudienciaSchema,
   message_body: z.string().max(4096).default(""),
   campaign_id: z.string().uuid().optional(),
+  /** Modelo da Meta escolhido na tela: quem já o recebeu sai da prévia também. */
+  meta_template_name: z.string().trim().min(1).max(512).nullable().optional(),
 });
 
 export const criarTemplateSchema = z.object({

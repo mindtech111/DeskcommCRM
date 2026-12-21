@@ -42,6 +42,7 @@ import {
 import {
   buscarCandidatos,
   contatosComCampanhaRecente,
+  contatosQueReceberamModelos,
   contatosComCompraRecente,
   contatosJaEmCampanha,
 } from "./consulta-de-audiencia";
@@ -75,6 +76,8 @@ export async function preverAudiencia(
     agora: Date;
     /** Campanha a ignorar na conta de "já em campanha" (a que está sendo editada). */
     campanhaId?: string;
+    /** Modelo da Meta desta campanha: quem já o recebeu fica de fora. */
+    modeloDaCampanha?: string | null;
   },
 ): Promise<
   ResumoDoSnapshot & {
@@ -105,6 +108,8 @@ async function classificar(
     corpo: string;
     agora: Date;
     campanhaId?: string;
+    /** Modelo da Meta desta campanha: quem já o recebeu fica de fora. */
+    modeloDaCampanha?: string | null;
   },
 ): Promise<{ linhas: ReturnType<typeof classificarAudiencia>; truncado: boolean }> {
   const { candidatos, truncado } = await buscarCandidatos(admin, {
@@ -136,12 +141,26 @@ async function classificar(
           entrada.agora,
         )
       : undefined;
+  // O modelo da própria campanha entra sozinho, como na Revi: repetir o mesmo
+  // texto para quem já o leu é o que derruba a qualidade do número.
+  const modelosAPular = [
+    ...new Set(
+      [...entrada.filtro.excluir_quem_recebeu_modelos, entrada.modeloDaCampanha ?? ""].filter(
+        (m) => m.length > 0,
+      ),
+    ),
+  ];
+  const modeloJaRecebido =
+    modelosAPular.length > 0
+      ? await contatosQueReceberamModelos(admin, entrada.organizationId, modelosAPular)
+      : undefined;
   const suprimidos = await hashesExcluidos(admin, entrada.organizationId);
   let linhas = classificarAudiencia(candidatos, {
     excluidosAMao: new Set(entrada.filtro.excluir_contatos),
     jaEmCampanha,
     campanhaRecente,
     compraRecente,
+    modeloJaRecebido,
     suprimidos,
     hashDoEndereco,
     // A saudação NÃO é resolvida aqui: ela é da hora do envio. O token fica no
@@ -180,6 +199,7 @@ export async function prepararCampanha(
     corpo: string;
     contentVersion: number;
     agora: Date;
+    modeloDaCampanha?: string | null;
   },
 ): Promise<ResumoDoSnapshot> {
   const filtro = filtroDeAudienciaSchema.safeParse(entrada.filtro);
@@ -195,6 +215,7 @@ export async function prepararCampanha(
     corpo: entrada.corpo,
     agora: entrada.agora,
     campanhaId: entrada.campanhaId,
+    modeloDaCampanha: entrada.modeloDaCampanha ?? null,
   });
 
   // Reconstrução limpa: a rota só chega aqui quando nada saiu, então apagar a
