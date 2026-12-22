@@ -428,15 +428,17 @@ test.describe("Relatório de atividades — o período, pela tela", () => {
   }) => {
     await login(page, creds.users.viewer!.email, creds.password);
 
-    // A porta aparece para viewer — o item não declara `minRole`, e o piso da
+    // A porta (no hub de Análise) aparece para viewer — o item não declara `minRole`, e o piso da
     // rota é `viewer` de propósito: um piso mais alto esconderia da pessoa as
     // atividades dela mesma.
     const sidebar = page.getByRole("navigation", { name: "Navegação principal" });
-    await expect(sidebar.getByRole("link", { name: "Atividades", exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
+    await sidebar.getByRole("link", { name: "Ver tudo em Análise", exact: true }).click();
+    await page.waitForURL(/\/app\/analise/, { timeout: 30_000 });
+    const item = page.locator('main a[href="/app/activities"]');
+    await expect(item).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/app/activities");
+    await item.click();
+    await page.waitForURL(/\/app\/activities/, { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Atividades", level: 1 })).toBeVisible({
       timeout: 30_000,
     });
