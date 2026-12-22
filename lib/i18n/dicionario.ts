@@ -1129,6 +1129,8 @@ export const DICIONARIO: Traducoes = {
   "Use um telefone com DDI por linha, por exemplo +5511999998888.": { es: "Usa un teléfono con prefijo internacional por línea, por ejemplo +5511999998888." },
   "Acesso da IA atualizado.": { es: "Acceso de la IA actualizado." },
   "Não foi possível confirmar o salvamento. Reabra este painel para conferir a configuração.": { es: "No se pudo confirmar el guardado. Vuelve a abrir este panel para comprobar la configuración." },
+  "O modo de teste vale só para a IA. As campanhas saem normalmente para o público escolhido nelas.": { es: "El modo de prueba vale solo para la IA. Las campañas salen normalmente para el público elegido en ellas." },
+  "A Meta parou de entregar as mensagens deste número: ele envia, mas as respostas não chegam ao CRM. No painel da Meta, em WhatsApp › Configuração › Webhook, assine o campo messages. Este aviso some sozinho em alguns minutos.": { es: "Meta dejó de entregar los mensajes de este número: envía, pero las respuestas no llegan al CRM. En el panel de Meta, en WhatsApp › Configuración › Webhook, suscribe el campo messages. Este aviso desaparece solo en unos minutos." },
   "Somente os números desta lista podem receber respostas automáticas neste canal.": { es: "Solo los números de esta lista pueden recibir respuestas automáticas en este canal." },
   "A lista de teste não restringe o atendimento enquanto a IA está aberta ao público.": { es: "La lista de prueba no restringe la atención mientras la IA esté abierta al público." },
   "Este canal usa autorizações por origem. Ativar o modo de teste substitui essa regra pela lista abaixo.": { es: "Este canal usa autorizaciones por origen. Activar el modo de prueba sustituye esa regla por la lista de abajo." },

@@ -15,6 +15,7 @@
  * lado do número, ele conclui que o sistema comeu a lista.
  */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AbasDaAnalise, DetalhesDaCampanha } from "@/components/campanhas/AnaliseDaCampanha";
@@ -45,6 +46,7 @@ import { TEXTO_DA_EXCLUSAO } from "@/lib/campanhas/tipos";
 
 export function DetalheDaCampanha({ id }: { id: string }) {
   const t = useT();
+  const router = useRouter();
   const campanha = useCampanha(id);
   const metricas = useMetricasDaCampanha(id, campanha.data?.status);
   const [filtroDeStatus, setFiltroDeStatus] = useState("");
@@ -178,7 +180,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             {c.meta_template_language ? ` (${c.meta_template_language})` : ""}
           </p>
         ) : null}
-        <p className="whitespace-pre-wrap text-sm">{c.message_body}</p>
+        <p className="whitespace-pre-wrap text-sm">{c.texto_do_modelo ?? c.message_body}</p>
         {c.daily_limit != null ? (
           <p className="text-xs text-muted-foreground">
             {t("Limite diário de envios")}: {c.daily_limit}
@@ -289,6 +291,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                 // O teste precisa saber PARA QUEM: mandar para o primeiro da
                 // lista transformaria um teste num envio real a um prospect.
                 else if (a === "testar") setTestando(true);
+                // A cópia abre na hora: sem isto o clique parecia não ter feito nada.
+                else if (a === "duplicar")
+                  acao.mutate(
+                    { acao: a },
+                    { onSuccess: ({ data }) => router.push(`/app/campaigns/${String(data.id)}`) },
+                  );
                 else acao.mutate({ acao: a });
               }}
             >

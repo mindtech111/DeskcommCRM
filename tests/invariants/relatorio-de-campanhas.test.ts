@@ -110,6 +110,18 @@ describe("relatório de campanhas", () => {
     });
   });
 
+  it("quem recebeu e pediu para parar continua no total de disparos", async () => {
+    const pessoa = await contato();
+    await recebeu(ANTIGA, pessoa, "2026-12-01T12:00:00Z");
+    await pool.query(
+      `update campaign_recipients set status = 'opted_out', eligibility_status = 'excluded', opted_out_at = now()
+        where campaign_id = $1 and contact_id = $2`,
+      [ANTIGA, pessoa],
+    );
+    const { rows } = await pool.query("select * from fn_campaigns_report($1) where campaign_id = $2", [ORG, ANTIGA]);
+    expect(rows[0]).toMatchObject({ recipients_count: "2", sent_count: "2", opt_out_count: "1", excluded_count: "0" });
+  });
+
   it("a evolução agrupa pelo dia de Brasília", async () => {
     const { rows } = await pool.query(
       "select momento::text, lidas, respostas, receita_cents from fn_campaign_engagement($1, $2, false, 'America/Sao_Paulo')",

@@ -26,9 +26,9 @@ export function statusUpdate(e: MessageStatusEvent, now: string): Record<string,
     updated_at: now,
   };
 
-  // `read` implica entregue — a Meta não manda `delivered` garantido antes.
-  if (e.status === "delivered" || e.status === "read") update.delivered_at = now;
-  if (e.status === "read") update.read_at = now;
+  const quando = e.occurredAt ?? now;
+  if (e.status === "delivered") update.delivered_at = quando;
+  if (e.status === "read") update.read_at = quando;
 
   if (e.status === "failed") {
     // `error_code` é texto no banco (o canal não-oficial grava rótulos ali).
@@ -37,4 +37,13 @@ export function statusUpdate(e: MessageStatusEvent, now: string): Record<string,
   }
 
   return update;
+}
+
+/**
+ * Leitura implica entrega, e a Meta não garante o `delivered` antes do `read`.
+ * O que falta é preenchido À PARTE, só onde ainda está nulo: no mesmo `update`
+ * da leitura, a hora de ler apagava a hora real da entrega.
+ */
+export function entregaImplicita(e: MessageStatusEvent, now: string): Record<string, unknown> | null {
+  return e.status === "read" ? { delivered_at: e.occurredAt ?? now, updated_at: now } : null;
 }

@@ -133,6 +133,17 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("campanha sai com o canal em modo de teste; a automação comum continua barrada", async () => {
+    wahaConfigured(false);
+    const canal = { channelMetadata: { ai_gate: "allowlist", ai_gate_mode: "pre_go_live", ai_test_phone_numbers: [] } };
+    const actor = { type: "webhook_source", id: "campaign:1" } as const;
+    const campanha = await sendMessageHandler(dubleDo(conversationRow(), null, canal),
+      { ...ctx, actor, envioDeCampanha: true }, textInput());
+    expect(campanha.status).toBe("queued");
+    // O id do ator NÃO abre a porta: só o campo do ctx, que o corpo não alcança.
+    const automacao = await sendMessageHandler(dubleDo(conversationRow(), null, canal), { ...ctx, actor }, textInput());
+    expect(automacao).toMatchObject({ status: "failed", error_code: "pre_go_live" });
+  });
   it("número autorizado passa pelo gate; resposta humana não depende da lista", async () => {
     wahaConfigured(false);
     const channelMetadata = { ai_gate: "allowlist", ai_gate_mode: "pre_go_live", ai_test_phone_numbers: ["+5531999998888"] };

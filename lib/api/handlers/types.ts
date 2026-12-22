@@ -79,6 +79,15 @@ export interface HandlerCtx {
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
   proactiveContext?: ProactiveContext;
+  /**
+   * Envio de CAMPANHA (disparo ou teste dela), que o modo de teste da IA não
+   * barra: o modo de teste diz quem o AGENTE pode responder, e a campanha tem
+   * público, modelo e confirmação próprios, dados por uma pessoa.
+   *
+   * No CTX e não no input, pela mesma razão de `onBehalfOf`: só
+   * `lib/campanhas/` o preenche. Vindo do corpo, qualquer token pularia o gate.
+   */
+  envioDeCampanha?: true;
   /** Trusted origin captured by the runtime, never request-body metadata. */
   serviceBoundary?: ServiceBoundary | null;
   /** Origem de evento derivado; não é campo de input público. */

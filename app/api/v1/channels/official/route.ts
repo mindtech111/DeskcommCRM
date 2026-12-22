@@ -29,6 +29,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
+import { EPISODIO_NAO_RECEBE } from "@/lib/channels/health";
 import { appDaMeta, appDaMetaDoAmbiente } from "@/lib/channels/meta/app";
 import { metaGraphBase } from "@/lib/channels/meta/credentials";
 import { validateMetaCredentials } from "@/lib/channels/meta/validate-credentials";
@@ -80,6 +81,21 @@ async function lerDesfechoDoWebhook(
     .maybeSingle();
   if (error) return null;
   return data as DesfechoGravado | null;
+}
+
+/** O vigia (`cron/channel-health`) viu a Meta parar de entregar neste número? */
+async function pararamDeEntregar(
+  admin: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  channelSessionId: string,
+): Promise<boolean> {
+  const { data } = await admin
+    .from("channel_session_health")
+    .select("escalated_status")
+    .eq("organization_id", orgId)
+    .eq("channel_session_id", channelSessionId)
+    .maybeSingle();
+  return (data as { escalated_status?: string | null } | null)?.escalated_status === EPISODIO_NAO_RECEBE;
 }
 
 /**
@@ -193,6 +209,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           url: desfecho?.meta_webhook_override_uri ?? null,
           erro: desfecho?.meta_webhook_override_erro ?? null,
           em: desfecho?.meta_webhook_override_em ?? null,
+          // O registro é do passado; isto é de agora.
+          parou: data.id ? await pararamDeEntregar(admin, orgId, data.id) : false,
         }
       : null,
   });

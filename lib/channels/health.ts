@@ -65,6 +65,15 @@ export const REF_KIND_SESSAO = "channel_session";
  */
 export const DETALHE_CREDENCIAL_RECUSADA = "credencial_recusada_pelo_transporte";
 
+/** O número envia, mas o provedor parou de entregar as mensagens dos clientes. */
+export const DETALHE_NAO_RECEBE = "provedor_nao_entrega_mensagens";
+
+/** Não deu para saber se o provedor entrega. Não abre aviso, e também não fecha o de cima. */
+export const DETALHE_RECEBIMENTO_INCERTO = "recebimento_nao_verificado";
+
+/** `escalated_status` do episódio "não recebe" — a tela de Conexões também o lê. */
+export const EPISODIO_NAO_RECEBE = "NAO_RECEBE";
+
 /**
  * Marca do episódio aberto por um EMPURRÃO do provedor.
  *
@@ -133,6 +142,17 @@ export function avisoDaConexao(saude: SaudeObservada, apelido: string): AvisoDeC
   }
 
   const status = (saude.status ?? "").toUpperCase();
+  // Envia e não recebe: o status é bom, e por isso ninguém percebe sozinho.
+  if (status === STATUS_SAUDAVEL && saude.detail === DETALHE_NAO_RECEBE) {
+    return {
+      kind: "channel_number_alert",
+      severity: "critical",
+      title: `WhatsApp "${apelido}" envia, mas não está recebendo as respostas`,
+      body:
+        "A Meta parou de entregar as mensagens deste número ao CRM: as respostas dos clientes e os pedidos para parar não chegam. No painel da Meta, abra o aplicativo, vá em WhatsApp, Configuração, Webhook, e assine o campo messages.",
+      episodio: EPISODIO_NAO_RECEBE,
+    };
+  }
   if (!status || status === STATUS_SAUDAVEL) return null;
   if (!(STATUS_QUE_AVISAM as readonly string[]).includes(status)) return null;
 
@@ -266,6 +286,9 @@ export async function sincronizarSaudeDaConexao(
 
   if (!aviso) {
     if (!jaEscalado) return "sem_mudanca";
+    if (jaEscalado === EPISODIO_NAO_RECEBE && saude.detail === DETALHE_RECEBIMENTO_INCERTO) {
+      return "sem_mudanca";
+    }
     // O episódio veio do provedor e quem está observando é a varredura: ela não
     // tem como saber se o número deixou de estar suspenso. Não fecha.
     if (origem === "varredura" && jaEscalado.startsWith(PREFIXO_EMPURRAO)) {

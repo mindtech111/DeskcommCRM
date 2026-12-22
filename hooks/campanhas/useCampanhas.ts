@@ -57,6 +57,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   meta_template_language?: string | null;
   meta_template_values?: Record<string, unknown> | null;
   daily_limit?: number | null;
+  /** O texto do modelo aprovado, com as variáveis visíveis. `null` = sem modelo ou fora do espelho. */
+  texto_do_modelo?: string | null;
 }
 
 export interface Destinatario {

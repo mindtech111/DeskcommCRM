@@ -31,6 +31,7 @@ import {
   interpolarValoresDoTemplate,
   valoresDoTemplateComoTexto,
 } from "./disparo-oficial";
+import { textoDoModelo } from "./texto-do-modelo";
 import type { StatusDaCampanha } from "./tipos";
 
 export interface CampanhaCarregada {
@@ -497,6 +498,7 @@ export async function testarAcao(
       proactiveContext: { organizationId: c.organization_id, contactId: linha.id },
       actor: { type: "webhook_source", id: `campaign-test:${c.id}` },
       requestId: `campaign-test:${c.id}:${randomUUID()}`,
+      envioDeCampanha: true,
     } as Parameters<typeof sendMessageHandler>[1],
     (nomeModelo === ""
       ? {
@@ -508,7 +510,14 @@ export async function testarAcao(
       : {
           conversation_id: boundary.conversation_id,
           type: "template",
-          body: render.texto || nomeModelo,
+          body:
+            (await textoDoModelo(admin, {
+              organizationId: c.organization_id,
+              channelSessionId: c.channel_session_id,
+              nome: nomeModelo,
+              idioma: c.meta_template_language,
+              valores: interpolado?.values ?? {},
+            })) ?? (render.texto || nomeModelo),
           template_name: nomeModelo,
           template_language: idiomaDoTemplate(c.meta_template_language),
           template_values: interpolado?.values ?? {},

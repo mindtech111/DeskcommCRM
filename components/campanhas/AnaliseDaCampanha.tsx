@@ -406,7 +406,9 @@ function ListaDePessoas({ id, tipo }: { id: string; tipo: "bloqueados" | "erros"
           </TableHeader>
           <TableBody>
             {linhas.map((d) => {
-              const quando = d.sent_at ?? d.opted_out_at ?? d.created_at;
+              // Em "bloqueados" a data é a do PEDIDO, não a do disparo que o motivou.
+              const quando =
+                (tipo === "bloqueados" ? d.opted_out_at : null) ?? d.sent_at ?? d.created_at;
               return (
                 <TableRow key={d.id}>
                   <TableCell className="whitespace-nowrap">

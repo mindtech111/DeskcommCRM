@@ -93,8 +93,10 @@ export async function GET(
 
   const c: ContagemDaCampanha = {
     total: linhas.length,
-    elegiveis: linhas.filter((l) => l.eligibility_status === "eligible").length,
-    excluidos: linhas.filter((l) => l.eligibility_status === "excluded").length,
+    // Quem recebeu e DEPOIS pediu para parar vira `excluded`, mas estava na
+    // lista: tirá-lo daqui encolheria a campanha a cada descadastro.
+    elegiveis: linhas.filter((l) => l.eligibility_status === "eligible" || l.sent_at !== null).length,
+    excluidos: linhas.filter((l) => l.eligibility_status === "excluded" && l.sent_at === null).length,
     pendentes: linhas.filter((l) => l.status === "pending").length,
     naFila: linhas.filter((l) => l.status === "queued").length,
     enviando: linhas.filter((l) => l.status === "sending").length,

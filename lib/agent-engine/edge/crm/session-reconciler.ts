@@ -397,8 +397,10 @@ export async function redriveQueued(
       // A lista pode mudar enquanto a mensagem espera ou entre itens do lote.
       // Este redrive fala direto com o WAHA, portanto também precisa da guarda
       // do sink. Falha de leitura cai no catch e NÃO envia.
-      const { rows: acesso } = await pool.query<{ metadata: unknown; phone_number: string | null; operante: boolean }>(
-        `select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante
+      const { rows: acesso } = await pool.query<{ metadata: unknown; phone_number: string | null; operante: boolean; de_campanha: boolean }>(
+        `select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante,
+                exists (select 1 from campaign_recipients r
+                         where r.message_id = m.id and r.organization_id = m.organization_id) as de_campanha
          from messages m
          join channel_sessions s on s.id = m.channel_session_id and s.organization_id = m.organization_id
          join contacts c on c.id = m.contact_id and c.organization_id = m.organization_id
@@ -439,7 +441,9 @@ export async function redriveQueued(
         log.info('watchdog: reenvio bloqueado — canal pausado', { message_id: m.id });
         continue;
       }
-      if (preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(atual.phone_number ?? '', lerNumerosDeTeste(atual.metadata))) {
+      // Disparo de campanha não é resposta da IA: a mesma exceção do envio
+      // (`HandlerCtx.envioDeCampanha`), lida do vínculo no banco e não do metadata.
+      if (!atual.de_campanha && preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(atual.phone_number ?? '', lerNumerosDeTeste(atual.metadata))) {
         await pool.query(
           `update messages set status = 'failed', error_code = 'pre_go_live',
              error_message = 'Envio automático bloqueado pelo modo de teste do canal.'
