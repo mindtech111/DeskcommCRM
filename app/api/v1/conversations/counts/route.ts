@@ -24,10 +24,11 @@ import { idsDosCanaisDesativados } from "@/lib/channels/desativado";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
+import { CONVERSATION_TERMINAL_STATUSES, listConversationsQuerySchema } from "@/lib/schemas";
 import { orgTemAutomatico } from "@/lib/ai/agents/org-tem-automatico";
 import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
 import { aplicarMarcadores, modoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
+import { aplicarPeriodo } from "@/lib/inbox/periodo-da-conversa";
 import { createClient } from "@/lib/supabase/server";
 import { idsDeContatosPessoais } from "../_handler";
 
@@ -180,6 +181,18 @@ export async function GET(req: NextRequest): Promise<Response> {
   const sp = req.nextUrl.searchParams;
   const auxiliares = filtrosAuxiliaresDaContagem(sp);
   const soNaoLidas = contagemSoNaoLidas(sp);
+  // O MESMO schema da lista: um instante que ela recusa, o badge também recusa.
+  const periodo = listConversationsQuerySchema
+    .pick({ last_message_since: true, last_message_before: true })
+    .safeParse({
+      last_message_since: sp.get("last_message_since") ?? undefined,
+      last_message_before: sp.get("last_message_before") ?? undefined,
+    });
+  if (!periodo.success) {
+    return fail("validation_failed", traduzir("Query inválida.", authUser.idioma), 422, {
+      requestId,
+    });
+  }
   // ⚠️ O badge conta o MESMO que a lista mostra, então o marcador é lido com
   // `getAll` e o `modo` viaja junto (#1274). Ler com `get` aqui deixaria o badge
   // de um filtro de duas etiquetas contando uma só — e a aba diria "Fila 3"
@@ -217,6 +230,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     q = aplicarMarcadores(q, marcadores, modo);
     if (pessoais.length > 0) q = q.not("contact_id", "in", `(${pessoais.join(",")})`);
     if (soNaoLidas) q = q.gt("unread_count_for_assignee", 0);
+    q = aplicarPeriodo(q, periodo.data);
     return q;
   };
 

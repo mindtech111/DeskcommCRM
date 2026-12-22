@@ -80,9 +80,14 @@ export interface LeadFilters {
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Só um dia `AAAA-MM-DD` passa; o resto da URL colada à mão vira "sem limite". */
+/**
+ * Só um dia `AAAA-MM-DD` passa; o resto da URL colada à mão vira "sem limite".
+ *
+ * Ano antes de 1900 também não passa: é ano pela metade ("0026"), que o campo de
+ * data emite enquanto a pessoa digita 2026 e que links já salvos podem carregar.
+ */
 export function diaDoFiltro(valor: string | null | undefined): string | undefined {
-  return valor && DIA.test(valor) ? valor : undefined;
+  return valor && DIA.test(valor) && valor >= "1900" ? valor : undefined;
 }
 
 /** O dia local em que o lead entrou. */

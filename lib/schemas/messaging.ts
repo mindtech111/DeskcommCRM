@@ -375,6 +375,13 @@ export const listConversationsQuerySchema = z.object({
    * significar "meu trabalho" para virar "tudo que já toquei".
    */
   exclude_finished: z.boolean().optional(),
+  /**
+   * O PERÍODO, pela última mensagem (`last_message_at`): `since` inclusivo,
+   * `before` exclusivo. Instantes ISO com fuso, porque o dia é o de quem olha e
+   * quem o converte é a tela (`lib/inbox/periodo-da-conversa.ts`).
+   */
+  last_message_since: z.string().datetime({ offset: true }).optional(),
+  last_message_before: z.string().datetime({ offset: true }).optional(),
   assigned_to: z.union([z.string().uuid(), z.literal("me"), z.literal("unassigned")]).optional(),
   channel_session_id: z.string().uuid().optional(),
   /**

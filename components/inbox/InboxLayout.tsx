@@ -20,6 +20,7 @@ import {
 import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
 import { ConversationList } from "./ConversationList";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
+import { instantesDoPeriodo } from "@/lib/inbox/periodo-da-conversa";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle } from "./Composer";
@@ -326,6 +327,7 @@ export function InboxLayout({
       tagMode: filterValue.tagMode,
       unread: filterValue.onlyUnread || undefined,
       is_group: filterValue.onlyGroups || undefined,
+      ...instantesDoPeriodo(filterValue.de, filterValue.ate),
     }),
     [
       filterValue.tab,
@@ -337,6 +339,8 @@ export function InboxLayout({
       filterValue.tagMode,
       filterValue.onlyUnread,
       filterValue.onlyGroups,
+      filterValue.de,
+      filterValue.ate,
     ],
   );
 

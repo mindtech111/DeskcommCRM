@@ -42,6 +42,9 @@ export interface FiltrosDaContagem {
   channel_session_id?: string;
   /** O atendente escolhido pelo gerente — as contagens olham só as dele. */
   assigned_to?: string;
+  /** Período da última mensagem, em instantes ISO (`instantesDoPeriodo`). */
+  last_message_since?: string;
+  last_message_before?: string;
 }
 
 /**
@@ -63,6 +66,8 @@ export function useConversationCounts(
   if (filtros.tagMode === "ou") qs.set("modo", "ou");
   if (filtros.channel_session_id) qs.set("channel_session_id", filtros.channel_session_id);
   if (filtros.assigned_to) qs.set("assigned_to", filtros.assigned_to);
+  if (filtros.last_message_since) qs.set("last_message_since", filtros.last_message_since);
+  if (filtros.last_message_before) qs.set("last_message_before", filtros.last_message_before);
   const sufixo = qs.toString();
 
   return useQuery({

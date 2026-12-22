@@ -35,6 +35,10 @@ import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabular
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { roleAtLeast, type Role, type VisibilityMode } from "@/lib/auth/types";
+import { PopoverTrigger } from "@/components/ui/popover";
+import { rotuloDoPeriodo, SeletorDePeriodo } from "@/components/filtros/SeletorDePeriodo";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { instantesDoPeriodo } from "@/lib/inbox/periodo-da-conversa";
 import { SeletorDeAtendente } from "@/components/inbox/SeletorDeAtendente";
 
 export type InboxTab = "unassigned" | "mine" | "all" | "closed" | "archived" | "ai";
@@ -99,6 +103,9 @@ export interface InboxFiltersValue {
    * ausente = todas. A aba Minhas já é "as minhas", então ali ele não vale.
    */
   assigned_to?: string;
+  /** Período da última mensagem: dias `AAAA-MM-DD` locais, inclusivos. */
+  de?: string;
+  ate?: string;
 }
 
 /**
@@ -118,6 +125,8 @@ interface Props {
 
 export function InboxFilters({ value, onChange }: Props) {
   const t = useT();
+  const tagDeIdioma = useTagDeIdioma();
+  const temPeriodo = value.de != null || value.ate != null;
   const [searchInput, setSearchInput] = useState(value.search);
   const tabsListRef = useRef<HTMLDivElement>(null);
   const [moreTabs, setMoreTabs] = useState({ left: false, right: false });
@@ -219,6 +228,7 @@ export function InboxFilters({ value, onChange }: Props) {
     tag: etiquetas,
     tagMode: value.tagMode,
     channel_session_id: value.channel_session_id,
+    ...instantesDoPeriodo(value.de, value.ate),
   });
 
   // Filtro por ATENDENTE: só para gerente ou acima (a lista de quem atende é da
@@ -450,8 +460,9 @@ export function InboxFilters({ value, onChange }: Props) {
           </button>
         </div>
 
-        {(showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente) && (
-          <div className="flex gap-2">
+        {/* `flex-wrap`: a coluna vai de 240 a 520px. Quatro cápsulas numa linha só
+            deixariam cada rótulo ilegível; com piso de largura, quebram em duas. */}
+          <div className="flex flex-wrap gap-2 *:min-w-28">
             {showChannelSwitch && (
               <Select
                 value={value.channel_session_id ?? "all"}
@@ -625,8 +636,27 @@ export function InboxFilters({ value, onChange }: Props) {
                 onChange={(atendente) => onChange({ ...value, assigned_to: atendente })}
               />
             )}
+
+            <SeletorDePeriodo
+              value={{ de: value.de, ate: value.ate }}
+              onChange={({ de, ate }) => onChange({ ...value, de, ate })}
+              ajuda={t("Mostra só as conversas com a última mensagem nesse período.")}
+            >
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={cn(
+                    "h-8 min-w-0 flex-1 truncate rounded-full border border-transparent bg-surface-elevated px-3 text-left text-xs shadow-none",
+                    "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    temPeriodo && "border-accent bg-accent-soft text-accent",
+                  )}
+                  aria-label={t("Filtrar por período")}
+                >
+                  {rotuloDoPeriodo(value, tagDeIdioma, t)}
+                </button>
+              </PopoverTrigger>
+            </SeletorDePeriodo>
           </div>
-        )}
       </div>
 
       {/* As setas aparecem só quando há abas fora da área visível; a faixa e o

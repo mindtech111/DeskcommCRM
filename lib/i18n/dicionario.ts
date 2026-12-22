@@ -1705,6 +1705,10 @@ export const DICIONARIO: Traducoes = {
   "Este mês": { es: "Este mes" },
   "Mês passado": { es: "Mes pasado" },
   desde: { es: "desde" },
+  "Mostra só as conversas com a última mensagem nesse período.": {
+    es: "Muestra solo las conversaciones con el último mensaje en ese período.",
+  },
+  "Filtrar por período": { es: "Filtrar por período" },
   "Mostra só os leads que entraram no funil nesse período.": {
     es: "Muestra solo los leads que entraron al embudo en ese período.",
   },
