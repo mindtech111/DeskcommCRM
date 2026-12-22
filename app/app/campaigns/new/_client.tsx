@@ -34,6 +34,7 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { nomeDaOrigem } from "@/components/campanhas/numeros";
 import { apiClient } from "@/lib/api/client";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { VARIAVEIS_DA_CAMPANHA, DESCRICAO_DA_VARIAVEL } from "@/lib/campanhas/renderizador";
@@ -46,6 +47,7 @@ const PREFIXO_IMPORTADA = "importada:";
 export function NovaCampanha() {
   const t = useT();
   const tag = useTagDeIdioma();
+  const fuso = useFusoDaOrg();
   const router = useRouter();
   const canais = useChannelSessions();
   const criar = useCriarCampanha();
@@ -352,7 +354,7 @@ export function NovaCampanha() {
               ))}
             {importadas.map((l) => (
               <option key={l.id} value={`${PREFIXO_IMPORTADA}${l.id}`}>
-                {`${l.nome} · ${nomeDaOrigem(l.origem)} · ${new Date(l.enviada_em ?? l.criada_em).toLocaleDateString(tag)}`}
+                {`${l.nome} · ${nomeDaOrigem(l.origem)} · ${new Date(l.enviada_em ?? l.criada_em).toLocaleDateString(tag, { timeZone: fuso })}`}
               </option>
             ))}
           </select>

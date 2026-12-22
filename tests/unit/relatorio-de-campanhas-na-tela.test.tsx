@@ -62,6 +62,8 @@ describe("relatório de campanhas na tela", () => {
     montar(<ListaDeCampanhas />);
     expect(await screen.findByText("1.119")).toBeInTheDocument(); // 906 + 213, sem o rascunho
     expect(screen.getByText(/R\$\s402,84/)).toBeInTheDocument();
+    // 11:35 UTC é 08:35 na clínica, seja qual for o fuso de quem olha.
+    expect(screen.getByText(/17\/12\/2026,? 08:35/)).toBeInTheDocument();
     expect(screen.getAllByText(/Importada da Revi/)).toHaveLength(2);
     expect(screen.getByRole("link", { name: "modelo_a" })).toHaveAttribute("href", "/app/campaigns/imported/a");
     expect(screen.getByRole("link", { name: "Rascunho novo" })).toHaveAttribute("href", "/app/campaigns/c");

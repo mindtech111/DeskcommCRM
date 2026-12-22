@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDestinatarios } from "@/hooks/campanhas/useCampanhas";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { classificarFalhaDeDisparo } from "@/lib/campanhas/disparo-oficial";
 import {
@@ -373,6 +374,7 @@ function SoTotal({ origem, total, texto }: { origem: string; total: number; text
 function ListaDePessoas({ id, tipo }: { id: string; tipo: "bloqueados" | "erros" }) {
   const t = useT();
   const tag = useTagDeIdioma();
+  const fuso = useFusoDaOrg();
   const q = useDestinatarios(id, { status: tipo === "erros" ? "failed" : "opted_out" });
   const linhas = q.data?.pages.flatMap((p) => p.data) ?? [];
   return (
@@ -408,7 +410,7 @@ function ListaDePessoas({ id, tipo }: { id: string; tipo: "bloqueados" | "erros"
               return (
                 <TableRow key={d.id}>
                   <TableCell className="whitespace-nowrap">
-                    {quando ? new Date(quando).toLocaleString(tag, { dateStyle: "short", timeStyle: "short" }) : "—"}
+                    {quando ? new Date(quando).toLocaleString(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso }) : "—"}
                   </TableCell>
                   <TableCell>{rotuloDoContato(d.contacts, t)}</TableCell>
                   <TableCell>
@@ -435,6 +437,7 @@ function ListaDePessoas({ id, tipo }: { id: string; tipo: "bloqueados" | "erros"
 export function DetalhesDaCampanha({ analise }: { analise: Analise }) {
   const t = useT();
   const tag = useTagDeIdioma();
+  const fuso = useFusoDaOrg();
   const [aberta, setAberta] = useState(false);
   const { resumo: r, segmentacao, mensagem } = analise;
   const copiar = async () => {
@@ -463,7 +466,7 @@ export function DetalhesDaCampanha({ analise }: { analise: Analise }) {
               <dt className="text-text-muted">{t("Data de envio")}</dt>
               <dd className="font-medium">
                 {r.enviada_em
-                  ? new Date(r.enviada_em).toLocaleString(tag, { dateStyle: "short", timeStyle: "short" })
+                  ? new Date(r.enviada_em).toLocaleString(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso })
                   : "—"}
               </dd>
             </div>

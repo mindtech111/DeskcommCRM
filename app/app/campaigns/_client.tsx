@@ -24,6 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useQualidadeDosNumeros } from "@/hooks/campanhas/useCampanhas";
 import { useRelatorioDeCampanhas } from "@/hooks/campanhas/useRelatorioDeCampanhas";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { celula } from "@/lib/campanhas/exportacao";
 import {
@@ -67,6 +68,7 @@ export function ListaDeCampanhas() {
   const t = useT();
   // A data segue quem está lendo, não o idioma de quem escreveu a tela.
   const tag = useTagDeIdioma();
+  const fuso = useFusoDaOrg();
   const [de, setDe] = useState("");
   const [ate, setAte] = useState("");
   const [busca, setBusca] = useState("");
@@ -90,7 +92,7 @@ export function ListaDeCampanhas() {
 
   const data = (l: LinhaDoRelatorio) =>
     l.enviada_em
-      ? new Date(l.enviada_em).toLocaleString(tag, { dateStyle: "short", timeStyle: "short" })
+      ? new Date(l.enviada_em).toLocaleString(tag, { dateStyle: "short", timeStyle: "short", timeZone: fuso })
       : t("Ainda não enviada");
   const mudar = (f: () => void) => {
     f();
