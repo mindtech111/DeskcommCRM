@@ -26,9 +26,16 @@ const previa = vi.hoisted(() => ({
   },
 }));
 
+const url = vi.hoisted(() => ({ params: new URLSearchParams() }));
+const api = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/lib/api/client", () => ({ apiClient: api }));
+vi.mock("@/hooks/campanhas/useRelatorioDeCampanhas", () => ({
+  useRelatorioDeCampanhas: () => ({ data: [], isLoading: false }),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => url.params,
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/campanhas/useCampanhas", () => ({
@@ -70,5 +77,29 @@ describe("prévia da nova campanha: o aviso do teto de 20.000", () => {
   it("recorte inteiro: nenhum aviso — o campo não vira ruído", () => {
     render(<NovaCampanha />);
     expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
+  });
+});
+
+describe("aplicar a segmentação de uma campanha importada", () => {
+  it("lê o histórico, e não a campanha do CRM, e preenche o público", async () => {
+    url.params = new URLSearchParams("copiar_importada=abc");
+    api.get.mockResolvedValue({
+      data: {
+        audience_filter: {
+          limite: 250,
+          selecao_aleatoria: true,
+          excluir_quem_recebeu_modelos: ["ja_imaginou"],
+          min_dias_desde_ultima_campanha: 14,
+          min_dias_desde_ultima_compra: 21,
+        },
+      },
+    });
+    render(<NovaCampanha />);
+    expect(await screen.findByDisplayValue("ja_imaginou")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/api/v1/campaigns/imported/abc");
+    expect(screen.getByLabelText("Mínimo de dias desde a última campanha")).toHaveValue(14);
+    expect(screen.getByLabelText("Mínimo de dias desde a última compra")).toHaveValue(21);
+    expect(screen.getByLabelText("Máximo de contatos nesta campanha")).toHaveValue(250);
+    url.params = new URLSearchParams();
   });
 });

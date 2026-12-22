@@ -17,6 +17,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { AbasDaAnalise, DetalhesDaCampanha } from "@/components/campanhas/AnaliseDaCampanha";
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
 import { Button } from "@/components/ui/button";
 import { custoEstimadoDaCampanha } from "@/lib/campanhas/disparo-oficial";
@@ -33,6 +34,7 @@ import {
   type AcaoDeCampanha,
   type CampanhaDetalhada,
 } from "@/hooks/campanhas/useCampanhas";
+import { useAnaliseDaCampanha } from "@/hooks/campanhas/useRelatorioDeCampanhas";
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useContactList } from "@/hooks/contacts/useContactList";
@@ -50,6 +52,8 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const acao = useAcaoDeCampanha(id);
   const [confirmando, setConfirmando] = useState<AcaoDeCampanha | null>(null);
   const [testando, setTestando] = useState(false);
+  const [por, setPor] = useState<"dia" | "hora">("dia");
+  const analise = useAnaliseDaCampanha("crm", id, por);
 
   if (campanha.isLoading) {
     return (
@@ -90,92 +94,10 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   if (c.status === "paused") disponiveis.push("retomar", "cancelar");
   disponiveis.push("duplicar");
 
-  return (
-    <div className="space-y-4 p-6">
-      <div>
-        <Link
-          href="/app/campaigns"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-text"
-        >
-          <ArrowBendUpLeft size={14} aria-hidden />
-          {t("Campanhas")}
-        </Link>
-      </div>
-
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
-            <EstadoDaCampanha status={c.status} />
-          </div>
-          {c.failure_code && (
-            <p className="mt-1 text-sm text-warning-fg">
-              {t("Último problema")}: {c.failure_code}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {c.status === "draft" && (
-            <Button variant="outline" asChild>
-              <Link href={`/app/campaigns/${c.id}/edit`}>{t("Editar")}</Link>
-            </Button>
-          )}
-          {disponiveis.map((a) => (
-            <Button
-              key={a}
-              variant={a === "cancelar" ? "outline" : "default"}
-              disabled={acao.isPending}
-              onClick={() => {
-                // Iniciar e cancelar mexem com gente de verdade: confirmação
-                // explícita (PRD §34). As outras não pedem cerimônia.
-                if (a === "iniciar" || a === "cancelar") setConfirmando(a);
-                // O teste precisa saber PARA QUEM: mandar para o primeiro da
-                // lista transformaria um teste num envio real a um prospect.
-                else if (a === "testar") setTestando(true);
-                else acao.mutate({ acao: a });
-              }}
-            >
-              {t(ROTULO_DA_ACAO[a])}
-            </Button>
-          ))}
-        </div>
-      </header>
-
-      {confirmando && (
-        <Card className="space-y-3 border-warning-fg p-4">
-          <p className="text-sm">
-            {confirmando === "iniciar"
-              ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${t("O envio segue o ritmo do número e pode levar horas.")}`
-              : t("Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.")}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              disabled={acao.isPending}
-              onClick={() => {
-                acao.mutate({ acao: confirmando });
-                setConfirmando(null);
-              }}
-            >
-              {t("Confirmar")}
-            </Button>
-            <Button variant="outline" onClick={() => setConfirmando(null)}>
-              {t("Voltar")}
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {testando && (
-        <TesteDaCampanha
-          onCancelar={() => setTestando(false)}
-          onEnviar={(contactId) => {
-            acao.mutate({ acao: "testar", corpo: { contact_id: contactId } });
-            setTestando(false);
-          }}
-          enviando={acao.isPending}
-        />
-      )}
-
+  // A operação da campanha: vira a primeira aba quando a análise carrega, e
+  // aparece sozinha se ela falhar — pausar um envio não pode depender de relatório.
+  const envio = (
+    <>
       <div className="grid gap-4 sm:grid-cols-4">
         <Numero titulo={t("Na lista")} valor={c.snapshot_eligible} />
         <Numero titulo={t("Enviadas")} valor={m?.contagem.enviados ?? 0} />
@@ -210,21 +132,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         </Button>
       </div>
 
-      {m?.comercial && (
-        <div className="grid gap-4 sm:grid-cols-3">
+      {m?.comercial ? (
+        <div className="grid gap-4 sm:grid-cols-4">
           <Numero titulo={t("Consultas")} valor={m.comercial.consultas} />
-          <Numero titulo={t("Vendas")} valor={m.comercial.vendas} />
-          <Card className="p-4">
-            <p className="text-sm text-muted-foreground">{t("Receita")}</p>
-            <p className="text-2xl font-semibold">
-              {(m.comercial.receita_cents / 100).toLocaleString("pt-BR", {
-                style: "currency",
-                currency: "BRL",
-              })}
-            </p>
-          </Card>
         </div>
-      )}
+      ) : null}
 
       {m && (
         <Card className="space-y-2 p-4">
@@ -331,6 +243,101 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           </div>
         )}
       </Card>
+    </>
+  );
+
+  return (
+    <div className="space-y-4 p-6">
+      <div>
+        <Link
+          href="/app/campaigns"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-text"
+        >
+          <ArrowBendUpLeft size={14} aria-hidden />
+          {t("Campanhas")}
+        </Link>
+      </div>
+
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
+            <EstadoDaCampanha status={c.status} />
+          </div>
+          {c.failure_code && (
+            <p className="mt-1 text-sm text-warning-fg">
+              {t("Último problema")}: {c.failure_code}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {analise.data ? <DetalhesDaCampanha analise={analise.data} /> : null}
+          {c.status === "draft" && (
+            <Button variant="outline" asChild>
+              <Link href={`/app/campaigns/${c.id}/edit`}>{t("Editar")}</Link>
+            </Button>
+          )}
+          {disponiveis.map((a) => (
+            <Button
+              key={a}
+              variant={a === "cancelar" ? "outline" : "default"}
+              disabled={acao.isPending}
+              onClick={() => {
+                // Iniciar e cancelar mexem com gente de verdade: confirmação
+                // explícita (PRD §34). As outras não pedem cerimônia.
+                if (a === "iniciar" || a === "cancelar") setConfirmando(a);
+                // O teste precisa saber PARA QUEM: mandar para o primeiro da
+                // lista transformaria um teste num envio real a um prospect.
+                else if (a === "testar") setTestando(true);
+                else acao.mutate({ acao: a });
+              }}
+            >
+              {t(ROTULO_DA_ACAO[a])}
+            </Button>
+          ))}
+        </div>
+      </header>
+
+      {confirmando && (
+        <Card className="space-y-3 border-warning-fg p-4">
+          <p className="text-sm">
+            {confirmando === "iniciar"
+              ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${t("O envio segue o ritmo do número e pode levar horas.")}`
+              : t("Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.")}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              disabled={acao.isPending}
+              onClick={() => {
+                acao.mutate({ acao: confirmando });
+                setConfirmando(null);
+              }}
+            >
+              {t("Confirmar")}
+            </Button>
+            <Button variant="outline" onClick={() => setConfirmando(null)}>
+              {t("Voltar")}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {testando && (
+        <TesteDaCampanha
+          onCancelar={() => setTestando(false)}
+          onEnviar={(contactId) => {
+            acao.mutate({ acao: "testar", corpo: { contact_id: contactId } });
+            setTestando(false);
+          }}
+          enviando={acao.isPending}
+        />
+      )}
+
+      {analise.data ? (
+        <AbasDaAnalise key={c.id} analise={analise.data} por={por} onPor={setPor} envio={envio} />
+      ) : (
+        envio
+      )}
     </div>
   );
 }

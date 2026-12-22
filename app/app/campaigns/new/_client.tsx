@@ -29,8 +29,12 @@ import {
   usePreviaDaAudiencia,
   type CampanhaDetalhada,
 } from "@/hooks/campanhas/useCampanhas";
+import { useRelatorioDeCampanhas } from "@/hooks/campanhas/useRelatorioDeCampanhas";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { nomeDaOrigem } from "@/components/campanhas/numeros";
 import { apiClient } from "@/lib/api/client";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useAgentesPublicados, useEtapas, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { VARIAVEIS_DA_CAMPANHA, DESCRICAO_DA_VARIAVEL } from "@/lib/campanhas/renderizador";
@@ -38,8 +42,12 @@ import { ModeloOficialDaCampanha } from "@/components/campanhas/ModeloOficialDaC
 import { AtribuicaoHumanaDaResposta } from "@/components/campanhas/AtribuicaoHumanaDaResposta";
 import { LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 
+const PREFIXO_IMPORTADA = "importada:";
+
 export function NovaCampanha() {
   const t = useT();
+  const tag = useTagDeIdioma();
+  const fuso = useFusoDaOrg();
   const router = useRouter();
   const canais = useChannelSessions();
   const criar = useCriarCampanha();
@@ -118,13 +126,23 @@ export function NovaCampanha() {
   // modelo continuam sendo escolha desta campanha.
   const anteriores = useCampanhas({ limit: 50 });
   const params = useSearchParams();
-  const copiarDaUrl = params?.get("copiar") ?? "";
+  // O histórico de outra ferramenta entra na mesma lista, com prefixo: é outra
+  // tabela, e o id sozinho não diz de qual veio.
+  const relatorio = useRelatorioDeCampanhas();
+  const importadas = (relatorio.data ?? []).filter((l) => l.origem !== "crm");
+  const importadaDaUrl = params?.get("copiar_importada");
+  const copiarDaUrl = importadaDaUrl ? `${PREFIXO_IMPORTADA}${importadaDaUrl}` : (params?.get("copiar") ?? "");
   async function copiarPublico(id: string) {
     if (!id) {
       setCopiadoDe("");
       return;
     }
-    const { data } = await apiClient.get<{ data: CampanhaDetalhada }>(`/api/v1/campaigns/${id}`);
+    const caminho = id.startsWith(PREFIXO_IMPORTADA)
+      ? `imported/${id.slice(PREFIXO_IMPORTADA.length)}`
+      : id;
+    const { data } = await apiClient.get<{ data: Pick<CampanhaDetalhada, "audience_filter"> }>(
+      `/api/v1/campaigns/${caminho}`,
+    );
     const f = (data.audience_filter ?? {}) as Record<string, unknown>;
     const lista = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : "");
     const numero = (v: unknown) => (typeof v === "number" ? String(v) : "");
@@ -334,6 +352,11 @@ export function NovaCampanha() {
                   {c.name}
                 </option>
               ))}
+            {importadas.map((l) => (
+              <option key={l.id} value={`${PREFIXO_IMPORTADA}${l.id}`}>
+                {`${l.nome} · ${nomeDaOrigem(l.origem)} · ${new Date(l.enviada_em ?? l.criada_em).toLocaleDateString(tag, { timeZone: fuso })}`}
+              </option>
+            ))}
           </select>
         </div>
         <p className="text-sm text-muted-foreground">
