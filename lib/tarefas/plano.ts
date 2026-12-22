@@ -183,6 +183,13 @@ export interface PedidoDeAplicacao {
   requestId?: string;
   /** Relógio fixo para o teste; o prazo de cada passo é contado daqui. */
   agora?: Date;
+  /**
+   * Quem apertou "Aplicar plano" no negócio. A marca que segura a automação
+   * (um disparo por negócio, para sempre) não vale para uma escolha: a pessoa
+   * pode recomeçar a sequência. O que segura aqui é haver tarefa DESTE plano
+   * ainda aberta — senão o segundo clique duplicaria a lista.
+   */
+  porUsuario?: string;
 }
 
 /**
@@ -198,7 +205,7 @@ export async function aplicarPlanoDeTarefas(
   db: SupabaseClient,
   pedido: PedidoDeAplicacao,
 ): Promise<ResultadoDaAplicacao> {
-  const { organizationId, leadId, planoId, origem, requestId, agora } = pedido;
+  const { organizationId, leadId, planoId, origem, requestId, agora, porUsuario } = pedido;
   if (!leadId) return { ok: false, codigo: "sem_alvo" };
 
   const { data: organizacao, error: erroOrg } = await db
@@ -214,13 +221,21 @@ export async function aplicarPlanoDeTarefas(
 
   const marca = await jaFoiAplicado(db, organizationId, leadId, planoId);
   if (marca.erro) return { ok: false, codigo: "falha", erro: marca.erro };
-  if (marca.ja) return { ok: true, ja_aplicado: true, tarefa_ids: [] };
+  if (porUsuario) {
+    const abertas = await temTarefaAberta(db, organizationId, marca.tarefaIds);
+    if (abertas.erro) return { ok: false, codigo: "falha", erro: abertas.erro };
+    if (abertas.tem) return { ok: true, ja_aplicado: true, tarefa_ids: [] };
+  } else if (marca.ja) {
+    return { ok: true, ja_aplicado: true, tarefa_ids: [] };
+  }
 
   // Encerrar o ciclo cancela as tarefas, mas a cadência não pode nascer de
   // novo no disparo seguinte (a mudança de etapa reemite `lead.stage_changed`).
   // A marca `task_plan_applied` já segurava o caso comum; `cycle_closed` segura
   // o plano mesmo se aquela marca não estiver mais na timeline.
-  const ciclo = await planoBarradoPeloCiclo(db, organizationId, leadId, planoId);
+  const ciclo = porUsuario
+    ? { barrado: false }
+    : await planoBarradoPeloCiclo(db, organizationId, leadId, planoId);
   if (ciclo.erro) return { ok: false, codigo: "falha", erro: ciclo.erro };
   if (ciclo.barrado) return { ok: true, ja_aplicado: true, tarefa_ids: [] };
 
@@ -294,7 +309,7 @@ export async function aplicarPlanoDeTarefas(
     type: "task_plan_applied",
     sourceModule: "tarefas",
     sourceId: null,
-    actor: { type: "webhook_source", id: origem },
+    actor: porUsuario ? { type: "user", id: porUsuario } : { type: "webhook_source", id: origem },
     reason: `Plano «${plano.nome}» aplicado (${plano.passos.length} tarefas)`,
     payload: {
       plano_id: plano.id,
@@ -323,7 +338,7 @@ async function jaFoiAplicado(
   organizationId: string,
   leadId: string,
   planoId: string,
-): Promise<{ ja: boolean; erro?: string }> {
+): Promise<{ ja: boolean; tarefaIds: string[]; erro?: string }> {
   const { data, error } = await db
     .from("crm_lead_activities")
     .select("payload")
@@ -332,12 +347,33 @@ async function jaFoiAplicado(
     .eq("type", "task_plan_applied")
     .limit(200);
 
-  if (error) return { ja: false, erro: error.message };
+  if (error) return { ja: false, tarefaIds: [], erro: error.message };
 
-  const ja = (data ?? []).some(
-    (linha) => (linha as { payload?: { plano_id?: unknown } }).payload?.plano_id === planoId,
-  );
-  return { ja };
+  const marcas = (data ?? [])
+    .map((linha) => (linha as { payload?: { plano_id?: unknown; tarefa_ids?: unknown } }).payload)
+    .filter((payload) => payload?.plano_id === planoId);
+  const tarefaIds = marcas
+    .flatMap((payload) => (Array.isArray(payload?.tarefa_ids) ? payload.tarefa_ids : []))
+    .filter((id): id is string => typeof id === "string");
+  return { ja: marcas.length > 0, tarefaIds };
+}
+
+/** Alguma destas tarefas ainda pede ação? Apagada, concluída e cancelada não contam. */
+async function temTarefaAberta(
+  db: SupabaseClient,
+  organizationId: string,
+  ids: string[],
+): Promise<{ tem: boolean; erro?: string }> {
+  if (ids.length === 0) return { tem: false };
+  const { data, error } = await db
+    .from("crm_tasks")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .in("id", ids)
+    .in("status", ["pending", "in_progress"])
+    .limit(1);
+  if (error) return { tem: false, erro: error.message };
+  return { tem: (data ?? []).length > 0 };
 }
 
 /**

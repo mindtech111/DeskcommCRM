@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { AplicarPlano } from "@/components/kanban/AplicarPlano";
 import { FormularioDeTarefa } from "@/app/app/tasks/_components/FormularioDeTarefa";
 import { ListaDeTarefas } from "@/app/app/tasks/_components/ListaDeTarefas";
 import { useUser } from "@/hooks/auth/AuthProvider";
@@ -85,14 +86,17 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
           ) : null}
         </h3>
         {podeEditar ? (
-          <button
-            type="button"
-            onClick={abrirNova}
-            className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-          >
-            <Plus size={12} aria-hidden />
-            {t("Nova tarefa")}
-          </button>
+          <div className="flex items-center gap-3">
+            <AplicarPlano leadId={leadId} aberto={aberto} />
+            <button
+              type="button"
+              onClick={abrirNova}
+              className="flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+            >
+              <Plus size={12} aria-hidden />
+              {t("Nova tarefa")}
+            </button>
+          </div>
         ) : null}
       </div>
 

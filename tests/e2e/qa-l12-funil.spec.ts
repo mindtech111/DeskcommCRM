@@ -165,7 +165,7 @@ test.describe("Lote 12 — quadro do funil", () => {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  test('#938 "Outro" — com detalhe fora da lista é RECUSADO antes do clique; sem detalhe passa', async ({
+  test('#938 "Outro" — a frase fora da lista GRAVA: motivo `other`, texto na linha do tempo', async ({
     page,
   }) => {
     await login(page, c.users.manager!.email, c.password);
@@ -178,25 +178,20 @@ test.describe("Lote 12 — quadro do funil", () => {
     const confirmar = page.getByRole("button", { name: "Confirmar" });
     registra(`#938 outro · vazio, Confirmar habilitado = ${await confirmar.isEnabled()}`);
     expect(await confirmar.isEnabled()).toBe(true);
-    await expect(page.getByText(/cadastre em Configurações/)).toBeVisible();
 
+    // Antes, frase fora da lista travava o Confirmar. Agora ela não vai para
+    // `lost_reason` (a CHECK do funil recusaria): vai em `lost_detail`.
     await page.getByLabel(/Detalhe \(opcional\)/).fill("Mudou de ideia");
-    await expect(page.getByRole("alert")).toBeVisible();
-    registra(
-      `#938 outro · com texto fora da lista: alerta="${await page.getByRole("alert").innerText()}" · Confirmar habilitado = ${await confirmar.isEnabled()}`,
-    );
-    expect(await confirmar.isEnabled()).toBe(false);
-    await captura(page, "938-03-outro-texto-recusado");
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
+    expect(await confirmar.isEnabled()).toBe(true);
+    await captura(page, "938-03-outro-com-texto");
 
-    // Vazio de novo: volta a ser o escape que o servidor aceita.
-    await page.getByLabel(/Detalhe \(opcional\)/).fill("");
-    await expect(page.getByRole("alert")).toHaveCount(0);
     const resposta = page.waitForResponse(
       (r) => r.url().includes(`/leads/${leads.outro}/lose`) && r.request().method() === "POST",
     );
     await confirmar.click();
     const r = await resposta;
-    registra(`#938 outro · vazio → POST /lose = ${r.status()}`);
+    registra(`#938 outro · com texto → POST /lose = ${r.status()}`);
     expect(r.status()).toBe(200);
     const { data } = await admin
       .from("crm_leads")
@@ -205,7 +200,18 @@ test.describe("Lote 12 — quadro do funil", () => {
       .single();
     registra(`#938 outro · banco = ${JSON.stringify(data)}`);
     expect(data).toMatchObject({ status: "lost", lost_reason: "other" });
-    await captura(page, "938-04-outro-vazio-gravado");
+    const { data: linha } = await admin
+      .from("crm_lead_activities")
+      .select("reason, payload")
+      .eq("lead_id", leads.outro)
+      .eq("type", "demand_closed")
+      .single();
+    registra(`#938 outro · linha do tempo = ${JSON.stringify(linha)}`);
+    expect(linha).toMatchObject({
+      reason: "Perdido — Mudou de ideia",
+      payload: { lost_detail: "Mudou de ideia" },
+    });
+    await captura(page, "938-04-outro-com-texto-gravado");
   });
 
   // ══════════════════════════════════════════════════════════════════════════

@@ -56,6 +56,12 @@ export interface EncerraDemandaInput {
    */
   motivo?: string | null;
   /**
+   * Só na perda: o texto livre de "Outro". Fica SÓ na linha do tempo, que a
+   * anonimização da LGPD limpa; o audit é só-inclusão e guardaria para sempre o
+   * que alguém escreveu sobre o contato.
+   */
+  detalheDaPerda?: string | null;
+  /**
    * A razão da linha na timeline, quando o desfecho padrão ("Ganho" /
    * "Perdido — <motivo>") diria algo FALSO a quem lê. Hoje só a troca de funil a
    * usa: a origem fecha como perda porque é o único desfecho que o schema oferece
@@ -336,6 +342,7 @@ export async function encerraDemanda(
   // event_log não possui chave idempotente e isso duplicaria notificações.
   const a = actorAuditPayload(ctx.actor);
   const eventType = input.desfecho === "won" ? "lead.won" : "lead.lost";
+  const detalheDaPerda = input.desfecho === "lost" ? input.detalheDaPerda?.trim() : undefined;
 
   // A LINHA NA TIMELINE — o que faltava. `reason` nomeia o desfecho e, na perda,
   // carrega o motivo, que é justamente o que muda a decisão de quem lê depois
@@ -355,10 +362,11 @@ export async function encerraDemanda(
     // bloco "vocabulario de dominio persistido" em `lib/i18n/dicionario.ts`.
     reason:
       input.razaoNaTimeline ??
-      (input.desfecho === "won" ? "Ganho" : razaoDaPerdaNaTimeline(input.motivo ?? "")),
+      (input.desfecho === "won" ? "Ganho" : razaoDaPerdaNaTimeline(input.motivo ?? "", input.detalheDaPerda)),
     payload: {
       ...(input.payloadNaTimeline ?? {}),
       desfecho: input.desfecho,
+      ...(detalheDaPerda ? { lost_detail: detalheDaPerda } : {}),
       from_stage_id: (lead as { stage_id: string }).stage_id,
       to_stage_id: (stage as { id: string }).id,
     },

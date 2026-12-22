@@ -425,7 +425,7 @@ export async function POST(req: NextRequest): Promise<Response> {
             actor: { type: "user", id: user.id },
             reason:
               perdaNova && motivo.length > 0
-                ? razaoDaPerdaNaTimeline(motivo)
+                ? razaoDaPerdaNaTimeline(motivo, input.params.lost_detail)
                 : stageChangeReason(
                     nomesEstagio.get(row.from_stage_id) ?? null,
                     nomesEstagio.get(input.params.stage_id) ?? null,
@@ -435,6 +435,9 @@ export async function POST(req: NextRequest): Promise<Response> {
               // `desfecho` que a `/lose` põe no payload da linha dela, e é o
               // que separa, para quem lê depois, "movido" de "perdido".
               ...(perdaNova ? { desfecho: "lost" } : {}),
+              ...(perdaNova && input.params.lost_detail
+                ? { lost_detail: input.params.lost_detail }
+                : {}),
               from_stage_id: row.from_stage_id,
               to_stage_id: input.params.stage_id,
               pipeline_id: row.pipeline_id,
@@ -624,6 +627,15 @@ export async function POST(req: NextRequest): Promise<Response> {
           ? "lead.bulk_cycle_closed"
           : "lead.bulk_deleted";
 
+  // `lost_detail` é o que alguém escreveu sobre o contato: mora só na linha do
+  // tempo, que a anonimização da LGPD limpa. `undefined` some no JSON.
+  const paramsDoRegistro =
+    input.action === "move"
+      ? { ...input.params, lost_detail: undefined }
+      : "params" in input
+        ? input.params
+        : {};
+
   await supabase
     .rpc("emit_event", {
       p_event_type: eventType,
@@ -632,7 +644,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       p_payload: {
         action: input.action,
         lead_ids: visibleIds,
-        params: "params" in input ? input.params : {},
+        params: paramsDoRegistro,
       },
       p_metadata: { request_id: requestId, actor_user_id: user.id },
       p_organization_id: organizationId,
@@ -658,7 +670,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       ignorados,
       recusados,
       ...(input.action === "assign" ? { owner_user_id: input.params.owner_user_id } : {}),
-      params: "params" in input ? input.params : {},
+      params: paramsDoRegistro,
     },
   });
 
