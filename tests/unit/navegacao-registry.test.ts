@@ -127,6 +127,9 @@ describe("sidebarGroups", () => {
     const crm = sidebarGroups(true, null).find((g) => g.group.id === "crm");
     expect(crm?.items.map((i) => i.href)).toEqual([
       "/app/kanban",
+      // Fork Mindtech: entrou no lugar de Atividades (grupo Análise), então a
+      // conta de portas do menu não muda.
+      "/app/campaigns",
       "/app/contacts",
       "/app/tasks",
       // "/app/calls" (telefonia por SIP) NÃO entra aqui, e a ausência é a
@@ -142,6 +145,14 @@ describe("sidebarGroups", () => {
       hubSections("crm", true, null).flatMap((s) => s.items.map((i) => i.href)),
     ).toContain("/app/comandas");
     expect(NAV_GROUPS.find((g) => g.id === "crm")?.hub?.href).toBe("/app/crm");
+  });
+
+  it("Atividades cedeu o lugar a Campanhas, e segue no hub de Análise", () => {
+    const menu = sidebarGroups(true, null).flatMap((g) => g.items.map((i) => i.href));
+    expect(menu).not.toContain("/app/activities");
+    expect(
+      hubSections("analise", true, null).flatMap((s) => s.items.map((i) => i.href)),
+    ).toContain("/app/activities");
   });
 
   it("omite o grupo inteiro quando o papel não vê nenhum item dele", () => {

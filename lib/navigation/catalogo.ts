@@ -259,9 +259,11 @@ export const NAV_CATALOG = [
     icon: "Megaphone",
     group: "crm",
     section: "O dia a dia da venda",
-    // SÓ NO HUB, como as demais telas de preparação: o quinto item do sidebar do
-    // CRM já fez o menu rolar 13px em 900px (e2e `navegacao.spec.ts`), e a
-    // campanha é montada de vez em quando, não aberta todo dia.
+    // Fork Mindtech: no menu porque a Inochi dispara campanha com frequência e
+    // não achava a tela atrás do hub. O menu está no limite medido (900px sem
+    // rolar, e2e `navegacao.spec.ts`), então Atividades cedeu o lugar: segue no
+    // hub de Análise e no ⌘K.
+    sidebar: true,
   },
   {
     href: "/app/contacts",
@@ -871,7 +873,7 @@ export const NAV_CATALOG = [
     icon: "ClockCounterClockwise",
     group: "analise",
     section: "Os números do período",
-    sidebar: true,
+    // Fork Mindtech: só no hub. Cedeu o lugar no menu a Campanhas.
   },
   {
     // Observabilidade, não configuração: por isso não fica junto dos agentes.

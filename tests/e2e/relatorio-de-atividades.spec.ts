@@ -8,7 +8,7 @@
  * onde ela veio.
  *
  * ─── O que a tela precisa responder, e como se mede ────────────────────────
- *  · A PORTA existe: item "Atividades" no grupo Análise, e clicar nele leva à
+ *  · A PORTA existe: item "Atividades" no hub de Análise, e clicar nele leva à
  *    tela — não basta a rota responder a quem digita a URL.
  *  · Os TRÊS NÚMEROS (equipe / agentes / automático) somam o total. É a
  *    afirmação central da tela: um mês atendido pela IA e um mês atendido pela
@@ -30,7 +30,8 @@
  * O conserto NÃO foi raspar densidade, e sim `/app/analise` — o hub do grupo,
  * pela mesma regra que o comentário de `Sidebar.tsx` já escrevia (grupo sem hub
  * que passa de quatro telas ganha um). Evolução da IA e Audit Log saíram do
- * menu para dentro dele; Atividades ficou, e sobrou 19px de folga. Quem guarda
+ * menu para dentro dele; Atividades ficou, e sobrou 19px de folga. (Depois, no
+ * fork Mindtech, Atividades também foi para o hub, para Campanhas caber.) Quem guarda
  * o invariante da dobra continua sendo `navegacao.spec.ts` ("nenhum grupo fica
  * fora da dobra, e em 900px o menu não rola") — duplicar a asserção aqui só
  * faria dois vermelhos para o mesmo fato.
@@ -274,7 +275,7 @@ test.describe("Relatório de atividades — o período, pela tela", () => {
     await limparFixtures();
   });
 
-  test("a porta existe na barra lateral, no grupo Análise, e leva à tela", async ({ page }) => {
+  test("a porta existe no hub de Análise, e leva à tela", async ({ page }) => {
     const errosDeConsole: string[] = [];
     page.on("console", (m) => {
       if (m.type() === "error") errosDeConsole.push(m.text());
@@ -282,25 +283,21 @@ test.describe("Relatório de atividades — o período, pela tela", () => {
 
     await login(page, creds.users.manager!.email, creds.password);
 
+    // Fork Mindtech: Atividades saiu do menu para Campanhas caber. A porta dela
+    // é o hub do grupo, alcançado pelo menu como o operador faz.
     const sidebar = page.getByRole("navigation", { name: "Navegação principal" });
-    const item = sidebar.getByRole("link", { name: "Atividades", exact: true });
+    await expect(
+      sidebar.getByRole("link", { name: "Campanhas", exact: true }),
+      "Campanhas ocupa o lugar no menu",
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar.locator('a[href="/app/activities"]')).toHaveCount(0);
+
+    await sidebar.getByRole("link", { name: "Ver tudo em Análise", exact: true }).click();
+    await page.waitForURL(/\/app\/analise/, { timeout: 30_000 });
+    const item = page.locator('main a[href="/app/activities"]');
     await expect(item, "tela sem porta é tela que só existe para quem digita a URL").toBeVisible({
       timeout: 30_000,
     });
-    expect(await item.getAttribute("href")).toBe("/app/activities");
-
-    // O grupo importa: "Atividades" é irmã de Desempenho e Audit Log, não de
-    // Inbox. Ir parar no grupo errado é a diferença entre achar e caçar.
-    const grupo = await item.evaluate((a) => {
-      let el: Element | null = a;
-      while (el && el.previousElementSibling === null) el = el.parentElement;
-      // sobe até achar o cabeçalho de grupo mais próximo acima
-      const titulos = [...document.querySelectorAll('nav[aria-label="Navegação principal"] h2')];
-      const y = a.getBoundingClientRect().top;
-      const acima = titulos.filter((h) => h.getBoundingClientRect().top < y);
-      return (acima[acima.length - 1]?.textContent ?? "").trim();
-    });
-    expect(grupo, "Atividades pertence ao grupo Análise").toMatch(/an[áa]lise/i);
 
     await item.click();
     await page.waitForURL(/\/app\/activities/, { timeout: 30_000 });
@@ -431,15 +428,17 @@ test.describe("Relatório de atividades — o período, pela tela", () => {
   }) => {
     await login(page, creds.users.viewer!.email, creds.password);
 
-    // A porta aparece para viewer — o item não declara `minRole`, e o piso da
+    // A porta (no hub de Análise) aparece para viewer — o item não declara `minRole`, e o piso da
     // rota é `viewer` de propósito: um piso mais alto esconderia da pessoa as
     // atividades dela mesma.
     const sidebar = page.getByRole("navigation", { name: "Navegação principal" });
-    await expect(sidebar.getByRole("link", { name: "Atividades", exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
+    await sidebar.getByRole("link", { name: "Ver tudo em Análise", exact: true }).click();
+    await page.waitForURL(/\/app\/analise/, { timeout: 30_000 });
+    const item = page.locator('main a[href="/app/activities"]');
+    await expect(item).toBeVisible({ timeout: 30_000 });
 
-    await page.goto("/app/activities");
+    await item.click();
+    await page.waitForURL(/\/app\/activities/, { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Atividades", level: 1 })).toBeVisible({
       timeout: 30_000,
     });
