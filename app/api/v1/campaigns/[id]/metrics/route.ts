@@ -28,6 +28,7 @@ export const dynamic = "force-dynamic";
 
 /** Teto de linhas lidas por chamada. Acima disso a resposta se declara parcial. */
 const TETO = 20_000;
+const PAGINA = 1000;
 
 export async function GET(
   _req: NextRequest,
@@ -40,17 +41,8 @@ export async function GET(
   const { id } = await ctx.params;
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("campaign_recipients")
-    .select(
-      "contact_id, status, eligibility_status, sent_at, delivered_at, read_at, replied_at, opted_out_at",
-    )
-    .eq("organization_id", authz.org.orgId)
-    .eq("campaign_id", id)
-    .limit(TETO);
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-
-  const linhas = (data ?? []) as unknown as Array<{
+  type Linha = {
+    id: string;
     contact_id: string;
     status: string;
     eligibility_status: string;
@@ -59,7 +51,30 @@ export async function GET(
     read_at: string | null;
     replied_at: string | null;
     opted_out_at: string | null;
-  }>;
+  };
+  // Página por keyset até a página VAZIA: o PostgREST corta em `max_rows` sem
+  // avisar, e um `.limit(20000)` só devolvia as primeiras mil pessoas — o funil
+  // de uma campanha maior saía menor do que foi, com `parcial: false`.
+  const linhas: Linha[] = [];
+  let ultimoId: string | null = null;
+  while (linhas.length < TETO) {
+    let consulta = supabase
+      .from("campaign_recipients")
+      .select(
+        "id, contact_id, status, eligibility_status, sent_at, delivered_at, read_at, replied_at, opted_out_at",
+      )
+      .eq("organization_id", authz.org.orgId)
+      .eq("campaign_id", id)
+      .order("id", { ascending: true })
+      .limit(PAGINA);
+    if (ultimoId) consulta = consulta.gt("id", ultimoId);
+    const { data, error } = await consulta;
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const lote = (data ?? []) as unknown as Linha[];
+    if (lote.length === 0) break;
+    linhas.push(...lote);
+    ultimoId = lote[lote.length - 1]!.id;
+  }
 
   if (linhas.length === 0) {
     // Zero linhas pode ser campanha não preparada OU campanha de outra

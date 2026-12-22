@@ -550,6 +550,11 @@ beforeAll(() => {
           insert into public.campaign_channel_sessions
             (organization_id, campaign_id, channel_session_id)
             values (v_org, v_camp, v_sess);
+
+          -- migration 0706: historico de campanha feito em outra ferramenta.
+          insert into public.imported_campaigns
+            (organization_id, source, external_id, name, sent_at)
+            values (v_org, 'rls', v_org::text, 'RLS invariant historico', now());
         end if;
         -- migration 0448 (metade B2B do #1621): empresa, pessoa que decide, o
         -- vínculo entre as duas e o lote de planilha com a sua linha. A linha
@@ -750,6 +755,8 @@ export const TABLES = [
   "campaigns",
   "campaign_templates",
   "campaign_channel_sessions",
+  // migration 0706 — só totais de campanha antiga, mas quanto a empresa gastou e vendeu é dela.
+  "imported_campaigns",
   // migration 0419 (issue #1611) — o rascunho sugerido por integração. Guarda o
   // TEXTO que um outro sistema escreveu sobre uma pessoa da conversa, antes de
   // alguém clicar em enviar: vazar a linha entregaria ao vizinho a mensagem que

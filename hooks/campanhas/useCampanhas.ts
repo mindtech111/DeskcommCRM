@@ -72,6 +72,9 @@ export interface Destinatario {
   delivered_at: string | null;
   read_at: string | null;
   replied_at: string | null;
+  opted_out_at?: string | null;
+  last_error_code?: string | null;
+  created_at?: string;
   contacts: { name: string | null; display_name: string | null } | null;
 }
 

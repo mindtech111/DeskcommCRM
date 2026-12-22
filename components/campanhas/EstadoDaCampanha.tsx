@@ -25,7 +25,7 @@ const APARENCIA: Record<
   scheduled: { rotulo: "Agendada", variante: "info", Icone: Clock },
   running: { rotulo: "Enviando", variante: "success", Icone: PaperPlaneTilt },
   paused: { rotulo: "Pausada", variante: "warning", Icone: Pause },
-  completed: { rotulo: "Concluída", variante: "success", Icone: CheckCircle },
+  completed: { rotulo: "Finalizada", variante: "success", Icone: CheckCircle },
   cancelled: { rotulo: "Cancelada", variante: "neutral", Icone: X },
   failed: { rotulo: "Falhou", variante: "error", Icone: Warning },
 };

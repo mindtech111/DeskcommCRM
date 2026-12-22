@@ -113,6 +113,8 @@ export {
   Receipt,
   Tag,
   Question,
+  CurrencyDollar,
+  ShoppingCart,
   Keyboard,
   // followup flow builder (Task 6.2)
   GitBranch,
