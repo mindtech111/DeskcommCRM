@@ -114,6 +114,9 @@ export interface ConversationsFilters {
   tagMode?: ModoDeEtiqueta;
   /** A aba "Grupos" do inbox (Task 10). Ausente = sem filtro, mostra tudo. */
   is_group?: boolean;
+  /** Período da última mensagem, em instantes ISO (`instantesDoPeriodo`). */
+  last_message_since?: string;
+  last_message_before?: string;
 }
 
 interface ListResponse {
@@ -180,6 +183,8 @@ export function useConversationsRealtime(
       if (filters.exclude_finished) qs.set("exclude_finished", "true");
       if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
       if (filters.search) qs.set("search", filters.search);
+      if (filters.last_message_since) qs.set("last_message_since", filters.last_message_since);
+      if (filters.last_message_before) qs.set("last_message_before", filters.last_message_before);
       if (filters.unread) qs.set("unread", "true");
       if (filters.channel_session_id) qs.set("channel_session_id", filters.channel_session_id);
       // `append`, e não `set` (#1274): o filtro aceita várias etiquetas e cada

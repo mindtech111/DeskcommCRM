@@ -25,6 +25,7 @@ export function filtrosAuxiliaresAtivos(filters: ConversationsFilters): string[]
   if (filters.tag) ativos.push("Etiqueta");
   if (filters.channel_session_id) ativos.push("Canal");
   if (filters.is_group) ativos.push("Grupos");
+  if (filters.last_message_since || filters.last_message_before) ativos.push("Período");
   // O atendente escolhido pelo gerente. `me` e `unassigned` são a ABA (Minhas e
   // a antiga Fila), não um filtro ligado por cima dela.
   if (filters.assigned_to && filters.assigned_to !== "me" && filters.assigned_to !== "unassigned") {
