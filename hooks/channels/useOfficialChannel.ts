@@ -42,6 +42,8 @@ export interface OfficialChannelState {
     url: string | null;
     erro: string | null;
     em: string | null;
+    /** O vigia viu a Meta parar de entregar: o canal envia e não recebe. */
+    parou?: boolean;
   } | null;
 }
 

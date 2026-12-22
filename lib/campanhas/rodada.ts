@@ -55,6 +55,7 @@ import {
   proximaMeiaNoiteDoLimite,
   valoresDoTemplateComoTexto,
 } from "./disparo-oficial";
+import { textoDoModelo } from "./texto-do-modelo";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { hashDoEndereco } from "./exclusoes";
 import { renderizar } from "./renderizador";
@@ -552,7 +553,14 @@ async function rodarUmaCampanha(
       payload = {
         conversation_id: boundary.conversation_id,
         type: "template",
-        body: corpo || nomeModelo,
+        body:
+          (await textoDoModelo(admin, {
+            organizationId: campanha.organization_id,
+            channelSessionId: sessionEscolhida,
+            nome: nomeModelo,
+            idioma: campanha.meta_template_language,
+            valores: interpolado.values,
+          })) ?? (corpo || nomeModelo),
         template_name: nomeModelo,
         template_language: idiomaDoTemplate(campanha.meta_template_language),
         template_values: interpolado.values,
@@ -576,6 +584,7 @@ async function rodarUmaCampanha(
         actor: { type: "webhook_source", id: `campaign:${campanha.id}` },
         requestId: `campaign:${campanha.id}:${alvo.id}`,
         internalMessageId: messageId,
+        envioDeCampanha: true,
       } as Parameters<typeof sendMessageHandler>[1],
       payload as Parameters<typeof sendMessageHandler>[2],
     );

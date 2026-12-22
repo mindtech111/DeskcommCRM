@@ -139,6 +139,12 @@ export interface InboundMessageEvent {
   referral?: unknown;
 }
 
+/** `timestamp` da Meta (segundos, em texto) → ISO. `null` para ausente ou ilegível. */
+function instanteDaMeta(v: unknown): string | null {
+  const segundos = Number(v);
+  return Number.isFinite(segundos) && segundos > 0 ? new Date(segundos * 1000).toISOString() : null;
+}
+
 /** Status de entrega de uma mensagem que ENVIAMOS (sent/delivered/read/failed). */
 export interface MessageStatusEvent {
   kind: "message_status";
@@ -148,6 +154,8 @@ export interface MessageStatusEvent {
   recipient: string | null;
   errorCode: number | null;
   errorTitle: string | null;
+  /** Quando ACONTECEU, segundo a Meta (ISO). `null` se o evento veio sem hora. */
+  occurredAt?: string | null;
 }
 
 /**
@@ -356,6 +364,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             recipient: str(raw.recipient_id),
             errorCode: typeof first.code === "number" ? first.code : null,
             errorTitle: str(first.title),
+            occurredAt: instanteDaMeta(raw.timestamp),
           });
         }
       }

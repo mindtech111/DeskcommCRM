@@ -916,8 +916,10 @@ export async function sendMessageHandler(
   });
 
   // Releitura no sink: o operador pode ter fechado o canal enquanto o modelo
-  // gerava a resposta. Envio humano não passa por esta restrição da IA.
-  const acessoAtual = ctx.actor.type === "user" ? null : await decidirPreGoLiveDoCanalViaSupabase(supabase, {
+  // gerava a resposta. Envio humano não passa por esta restrição da IA, e o de
+  // campanha também não (ver `envioDeCampanha`): exigir que o canal abrisse a IA
+  // ao público para uma campanha sair ligava o robô como efeito colateral.
+  const acessoAtual = ctx.actor.type === "user" || ctx.envioDeCampanha ? null : await decidirPreGoLiveDoCanalViaSupabase(supabase, {
     organizationId: ctx.organization_id,
     channelSessionId: c.channel_session_id,
     contactPhoneNumber: c.contacts?.phone_number ?? "",

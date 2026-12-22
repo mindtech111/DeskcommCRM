@@ -131,6 +131,16 @@ export function CanalOficialClient() {
             </p>
           </div>
 
+          {estado.webhookRegistro?.parou ? (
+            <p
+              role="alert"
+              data-testid="webhook-parou"
+              className="rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+            >
+              {t("A Meta parou de entregar as mensagens deste número: ele envia, mas as respostas não chegam ao CRM. No painel da Meta, em WhatsApp › Configuração › Webhook, assine o campo messages. Este aviso some sozinho em alguns minutos.")}
+            </p>
+          ) : null}
+
           {/*
             O aviso só aparece quando o CRM TENTOU registrar e não conseguiu. Nulo
             (banco sem a migration 0311) cai no passo manual acima, que continua

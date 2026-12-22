@@ -9,8 +9,9 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
-import { FUSO_DO_LIMITE_DIARIO } from "@/lib/campanhas/disparo-oficial";
+import { FUSO_DO_LIMITE_DIARIO, valoresDoTemplateComoTexto } from "@/lib/campanhas/disparo-oficial";
 import { funilDoCrm, linhaDoCrm, segmentacaoDoFiltro, type PontoDaSerie } from "@/lib/campanhas/relatorio";
+import { textoDoModelo } from "@/lib/campanhas/texto-do-modelo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,7 +36,7 @@ export async function GET(
   const [campanha, numeros, serie] = await Promise.all([
     supabase
       .from("campaigns")
-      .select("id, name, status, started_at, created_at, meta_template_name, message_body, audience_filter")
+      .select("id, name, status, started_at, created_at, meta_template_name, meta_template_language, meta_template_values, channel_session_id, message_body, audience_filter")
       .eq("organization_id", orgId)
       .eq("id", id.data)
       .maybeSingle(),
@@ -62,10 +63,18 @@ export async function GET(
     receita_centavos: Number(p.receita_cents),
   }));
 
+  const texto = await textoDoModelo(supabase, {
+    organizationId: orgId,
+    channelSessionId: c.channel_session_id as string,
+    nome: c.meta_template_name as string | null,
+    idioma: c.meta_template_language as string | null,
+    valores: valoresDoTemplateComoTexto(c.meta_template_values),
+  });
+
   return ok(
     {
       resumo,
-      mensagem: (c.message_body as string | null) ?? null,
+      mensagem: texto ?? (c.message_body as string | null) ?? null,
       segmentacao: segmentacaoDoFiltro(c.audience_filter as Record<string, unknown> | null),
       funil: funilDoCrm(resumo, r),
       serie: pontos,

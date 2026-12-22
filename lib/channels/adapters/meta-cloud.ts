@@ -21,7 +21,9 @@
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 import { metaContactsPayload } from "@/lib/channels/meta/contact-card";
+import { DETALHE_NAO_RECEBE, DETALHE_RECEBIMENTO_INCERTO } from "@/lib/channels/health";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
+import { sessaoRecebeMensagens } from "@/lib/channels/meta/recebimento";
 import { resolveMetaCreds } from "../meta/credentials";
 import { metaCloudTemplateOps } from "../meta/templates";
 import type {
@@ -177,7 +179,16 @@ export const metaCloudAdapter: ChannelAdapter = {
         // justamente a falha calada sem aviso.
         return { reachable: true, status: "FAILED", detail: (body.error?.message ?? "").slice(0, 200) || null };
       }
-      return { reachable: true, status: "WORKING", detail: null };
+      const recebe = await sessaoRecebeMensagens(createAdminClient(), {
+        organizationId: input.organizationId,
+        phoneNumberId: input.sessionRef,
+        token: creds.token,
+      });
+      return {
+        reachable: true,
+        status: "WORKING",
+        detail: recebe === false ? DETALHE_NAO_RECEBE : recebe === null ? DETALHE_RECEBIMENTO_INCERTO : null,
+      };
     } catch (err) {
       const detail = err instanceof Error ? err.message : "erro_desconhecido";
       return { reachable: false, status: null, detail: detail.slice(0, 200) };

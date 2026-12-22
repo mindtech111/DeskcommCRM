@@ -14,9 +14,11 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { carregarCampanha } from "@/lib/campanhas/acoes";
+import { valoresDoTemplateComoTexto } from "@/lib/campanhas/disparo-oficial";
 import { ehEditavel, ehTerminal } from "@/lib/campanhas/maquina-de-estados";
 import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
+import { textoDoModelo } from "@/lib/campanhas/texto-do-modelo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,8 +57,24 @@ export async function GET(
 
   // O pool vem junto: a tela precisa dele para mostrar por quantos números a
   // campanha fala, e uma segunda chamada para isso seria round-trip à toa.
-  const extras = await lerPoolExtra(createAdminClient(), authz.org.orgId, id);
-  return ok({ ...(data as object), channel_session_ids: extras }, { requestId });
+  const c = data as unknown as {
+    channel_session_id: string;
+    meta_template_name: string | null;
+    meta_template_language: string | null;
+    meta_template_values: unknown;
+  };
+  const [extras, texto] = await Promise.all([
+    lerPoolExtra(createAdminClient(), authz.org.orgId, id),
+    // Com as variáveis ainda visíveis ({{nome}}): é a campanha, não uma pessoa.
+    textoDoModelo(supabase, {
+      organizationId: authz.org.orgId,
+      channelSessionId: c.channel_session_id,
+      nome: c.meta_template_name,
+      idioma: c.meta_template_language,
+      valores: valoresDoTemplateComoTexto(c.meta_template_values),
+    }),
+  ]);
+  return ok({ ...(data as object), channel_session_ids: extras, texto_do_modelo: texto }, { requestId });
 }
 
 export async function PATCH(

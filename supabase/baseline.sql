@@ -58882,14 +58882,15 @@ as $$
   ),
   por_campanha as (
     select r.campaign_id,
-           count(*) filter (where r.eligibility_status = 'eligible') as destinatarios,
+           -- Quem recebeu e depois pediu para parar vira 'excluded', mas foi destinatário.
+           count(*) filter (where r.eligibility_status = 'eligible' or r.sent_at is not null) as destinatarios,
            count(r.sent_at) as enviadas,
            count(r.delivered_at) as entregues,
            count(r.read_at) as lidas,
            count(r.replied_at) as respostas,
            count(*) filter (where r.status = 'failed') as erros,
            count(r.opted_out_at) as opt_out,
-           count(*) filter (where r.eligibility_status = 'excluded') as excluidos
+           count(*) filter (where r.eligibility_status = 'excluded' and r.sent_at is null) as excluidos
       from public.campaign_recipients r
      where r.organization_id = p_org
      group by r.campaign_id

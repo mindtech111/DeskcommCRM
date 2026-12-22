@@ -209,7 +209,9 @@ describe("canal oficial direto", () => {
 
   it("número responde → está de pé", async () => {
     globalThis.fetch = respondeCom({ display_phone_number: "+595..." });
-    expect(await saude()).toEqual({ reachable: true, status: "WORKING", detail: null });
+    // Sem o segredo do app não dá para saber se a Meta entrega: é dúvida, e não
+    // muda o veredito nem abre aviso (ver `avisoDaConexao`).
+    expect(await saude()).toEqual({ reachable: true, status: "WORKING", detail: "recebimento_nao_verificado" });
   });
 
   it("token recusado → FAILED", async () => {

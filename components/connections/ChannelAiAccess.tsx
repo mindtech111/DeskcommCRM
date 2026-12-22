@@ -128,6 +128,9 @@ function AccessForm({ channelId, initial, onClose, phoneTesting }: { channelId: 
       <p className="text-sm text-muted-foreground">
         {t("O agente precisa estar publicado e vinculado a este canal. Bloqueios do contato e atendimento humano continuam sendo respeitados.")}
       </p>
+      {phoneTesting && <p className="text-sm text-muted-foreground">
+        {t("O modo de teste vale só para a IA. As campanhas saem normalmente para o público escolhido nelas.")}
+      </p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => void save("pre_go_live")}>

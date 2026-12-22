@@ -22,6 +22,9 @@ import { beforeEach, describe, expect, it } from "vitest";
  */
 import {
   DETALHE_CREDENCIAL_RECUSADA,
+  DETALHE_NAO_RECEBE,
+  DETALHE_RECEBIMENTO_INCERTO,
+  EPISODIO_NAO_RECEBE,
   STATUS_QUE_AVISAM,
   avisoDaConexao,
   resolverSaudeDaConexaoRemovida,
@@ -33,6 +36,12 @@ const viva = { reachable: true, status: "WORKING", detail: null };
 describe("quando avisar", () => {
   it("WORKING não avisa nada — é o estado normal", () => {
     expect(avisoDaConexao(viva, "Vendas")).toBeNull();
+  });
+
+  it("envia mas não recebe: avisa, mesmo com o status saudável", () => {
+    const a = avisoDaConexao({ ...viva, detail: DETALHE_NAO_RECEBE }, "Vendas");
+    expect(a).toMatchObject({ kind: "channel_number_alert", severity: "critical", episodio: EPISODIO_NAO_RECEBE });
+    expect(avisoDaConexao({ ...viva, detail: DETALHE_RECEBIMENTO_INCERTO }, "Vendas")).toBeNull();
   });
 
   it("STARTING não avisa — senão o sistema grita a cada reinício", () => {
@@ -202,6 +211,16 @@ describe("avisar uma vez, e fechar quando volta", () => {
     await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas");
     const up = ops.find((o) => o.tabela === "agent_inbox_items" && o.op === "update");
     expect(Object.fromEntries(up!.filtros)).toMatchObject({ ref_id: "sess-1", status: "open" });
+  });
+
+  it("dúvida sobre o recebimento não fecha o aviso de que ele parou; a confirmação fecha", async () => {
+    escalado = EPISODIO_NAO_RECEBE;
+    const incerto = { ...viva, detail: DETALHE_RECEBIMENTO_INCERTO };
+    expect(await sincronizarSaudeDaConexao(admin, sessao, incerto, "Vendas")).toBe("sem_mudanca");
+    expect(await sincronizarSaudeDaConexao(admin, sessao, viva, "Vendas")).toBe("resolvido");
+    // Já o episódio de queda fecha mesmo na dúvida: o número voltou a responder.
+    escalado = "FAILED";
+    expect(await sincronizarSaudeDaConexao(admin, sessao, incerto, "Vendas")).toBe("resolvido");
   });
 
   it("volta ao normal sem episódio aberto não faz nada", async () => {

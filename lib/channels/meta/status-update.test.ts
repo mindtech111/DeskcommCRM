@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { statusUpdate } from "./status-update";
+import { entregaImplicita, statusUpdate } from "./status-update";
 import type { MessageStatusEvent } from "./webhook";
 
 const AGORA = "2026-09-21T12:00:00.000Z";
@@ -35,9 +35,16 @@ describe("statusUpdate", () => {
       delivered_at: AGORA,
     });
     expect(statusUpdate(evento({ status: "read" }), AGORA)).toMatchObject({
-      delivered_at: AGORA,
       read_at: AGORA,
     });
+  });
+
+  it("a leitura não mexe na hora da entrega; só preenche a que falta, à parte", () => {
+    const lida = evento({ status: "read", occurredAt: "2026-09-21T11:59:00.000Z" });
+    expect(statusUpdate(lida, AGORA)).toMatchObject({ read_at: "2026-09-21T11:59:00.000Z" });
+    expect(statusUpdate(lida, AGORA)).not.toHaveProperty("delivered_at");
+    expect(entregaImplicita(lida, AGORA)).toMatchObject({ delivered_at: "2026-09-21T11:59:00.000Z" });
+    expect(entregaImplicita(evento({ status: "delivered" }), AGORA)).toBeNull();
   });
 
   it("não inventa carimbo nem erro no sent cru", () => {
