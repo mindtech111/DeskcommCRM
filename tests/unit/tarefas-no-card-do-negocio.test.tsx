@@ -43,6 +43,8 @@ vi.mock("@/hooks/tasks/useTasks", () => ({
     };
   },
 }));
+// Tem cobertura própria (`aplicar-plano-no-negocio.test.tsx`) e pede um QueryClient.
+vi.mock("@/components/kanban/AplicarPlano", () => ({ AplicarPlano: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ useUser: () => ({ id: EU }) }));

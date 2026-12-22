@@ -123,8 +123,9 @@ export type VereditoDoMotivoDaPerda =
  * lote (`leads/bulk`). Enquanto o lote escrevia só "Movido de X para Perdido",
  * o dossiê de quem foi perdido em lote não dizia por quê (#2868).
  */
-export function razaoDaPerdaNaTimeline(motivo: string): string {
-  return `Perdido — ${motivo}`;
+export function razaoDaPerdaNaTimeline(motivo: string, detalhe?: string | null): string {
+  // Com detalhe, a frase é a que a pessoa escreveu: "Perdido — other" não diz nada.
+  return `Perdido — ${detalhe?.trim() || motivo}`;
 }
 
 /** Esta etapa fecha o negócio como PERDA? (Coluna do banco, nunca o nome da etapa.) */

@@ -198,14 +198,14 @@ function sessao(estado: Estado) {
   vi.mocked(createAdminClient).mockReturnValue(adminStub() as never);
 }
 
-function pedido() {
+function pedido(params: Record<string, unknown> = {}) {
   return new NextRequest("http://local/api/v1/leads/bulk", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       action: "move",
       lead_ids: [CARD_ABERTO, CARD_JA_PERDIDO],
-      params: { stage_id: PERDIDO_ID, lost_reason: MOTIVO_DO_LOTE },
+      params: { stage_id: PERDIDO_ID, lost_reason: MOTIVO_DO_LOTE, ...params },
     }),
   });
 }
@@ -227,6 +227,20 @@ describe("perder em lote (#2887) não sobrescreve o motivo de quem já estava pe
     // não o escrever em quem já tinha o dele.
     expect(estado.rpcArgs?.p_lost_reason).toBe(MOTIVO_DO_LOTE);
     expect(estado.rpcArgs?.p_lead_ids).toEqual([CARD_ABERTO, CARD_JA_PERDIDO]);
+  });
+
+  it("o texto de 'Outro' no lote vai para a linha de quem foi perdido agora, e só dela", async () => {
+    const res = await POST(pedido({ lost_reason: "other", lost_detail: "Mudou de cidade" }));
+    expect(res.status).toBe(200);
+    expect(estado.rpcArgs?.p_lost_reason).toBe("other");
+
+    const atividades = vi.mocked(emitLeadActivity).mock.calls.map((c) => c[1]);
+    const doAberto = atividades.find((a) => a.leadId === CARD_ABERTO);
+    expect(doAberto?.reason).toBe("Perdido — Mudou de cidade");
+    expect(doAberto?.payload).toMatchObject({ lost_detail: "Mudou de cidade" });
+    const doJaPerdido = atividades.find((a) => a.leadId === CARD_JA_PERDIDO);
+    expect(JSON.stringify(doJaPerdido)).not.toContain("Mudou de cidade");
+    expect(JSON.stringify(vi.mocked(audit).mock.calls)).not.toContain("Mudou de cidade");
   });
 
   it("quem É perdido agora leva a linha da perda, com o motivo e o desfecho", async () => {

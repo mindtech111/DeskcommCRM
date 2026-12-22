@@ -107,6 +107,7 @@ const PLANO_TITULO_VAZIO = {
 class Cadeia {
   private inserido: Linha | null = null;
   private readonly filtros: Array<[string, unknown]> = [];
+  private readonly listas: Array<[string, unknown[]]> = [];
   private limite: number | null = null;
 
   constructor(
@@ -119,6 +120,10 @@ class Cadeia {
   }
   eq(coluna: string, valor: unknown): this {
     this.filtros.push([coluna, valor]);
+    return this;
+  }
+  in(coluna: string, valores: unknown[]): this {
+    this.listas.push([coluna, valores]);
     return this;
   }
   limit(n: number): this {
@@ -146,7 +151,8 @@ class Cadeia {
   private selecionadas(): Linha[] {
     const linhas = this.db
       .linhas(this.tabela)
-      .filter((linha) => this.filtros.every(([coluna, valor]) => linha[coluna] === valor));
+      .filter((linha) => this.filtros.every(([coluna, valor]) => linha[coluna] === valor))
+      .filter((linha) => this.listas.every(([coluna, valores]) => valores.includes(linha[coluna])));
     return this.limite === null ? linhas : linhas.slice(0, this.limite);
   }
 }
@@ -183,6 +189,7 @@ function dbCom(
     aplicacoes?: Linha[];
     dono?: string | null;
     contato?: Linha | null;
+    tarefas?: Linha[];
   } = {},
 ): DbFalso {
   return new DbFalso({
@@ -202,18 +209,19 @@ function dbCom(
       },
     ],
     contacts: opcoes.contato ? [opcoes.contato] : [],
-    crm_tasks: [],
+    crm_tasks: opcoes.tarefas ?? [],
     crm_lead_activities: opcoes.aplicacoes ?? [],
   });
 }
 
-async function aplicar(db: DbFalso) {
+async function aplicar(db: DbFalso, porUsuario?: string) {
   return aplicarPlanoDeTarefas(db as unknown as SupabaseClient, {
     organizationId: ORG,
     leadId: LEAD,
     planoId: PLANO,
     origem: "automation:regra-1",
     agora: AGORA,
+    ...(porUsuario ? { porUsuario } : {}),
   });
 }
 
@@ -264,6 +272,45 @@ describe("aplicarPlanoDeTarefas", () => {
 
     expect(resultado).toEqual({ ok: true, ja_aplicado: true, tarefa_ids: [] });
     expect(db.tarefasInseridas()).toHaveLength(0);
+  });
+
+  describe("aplicado por uma pessoa, no negócio", () => {
+    const marca = (type: string, payload: Linha) => ({
+      organization_id: ORG,
+      lead_id: LEAD,
+      type,
+      payload,
+    });
+    const tarefa = (status: string) => ({ id: "t-1", organization_id: ORG, status });
+    const JA = [marca("task_plan_applied", { plano_id: PLANO, tarefa_ids: ["t-1"] })];
+
+    it.each(["pending", "in_progress"])("com tarefa do plano %s, não duplica", async (status) => {
+      const db = dbCom({ aplicacoes: JA, tarefas: [tarefa(status)] });
+      expect(await aplicar(db, DONO)).toEqual({ ok: true, ja_aplicado: true, tarefa_ids: [] });
+      expect(db.tarefasInseridas()).toHaveLength(0);
+    });
+
+    it.each([
+      ["concluída", [tarefa("done")]],
+      ["cancelada", [tarefa("cancelled")]],
+      ["apagada", []],
+    ])("com a tarefa anterior %s, recomeça a sequência", async (_, tarefas) => {
+      const db = dbCom({ aplicacoes: JA, tarefas });
+      expect(await aplicar(db, DONO)).toMatchObject({ ok: true, ja_aplicado: false });
+      expect(db.tarefasInseridas()).toHaveLength(3);
+    });
+
+    it("o ciclo encerrado segura a automação, não a pessoa — e a marca leva o nome dela", async () => {
+      const db = dbCom({ aplicacoes: [marca("cycle_closed", { plano_ids: [PLANO] })] });
+      expect(await aplicar(db, DONO)).toMatchObject({ ok: true, ja_aplicado: false });
+      const gravada = db.escritas.find((e) => e.dados.type === "task_plan_applied");
+      expect(gravada?.dados).toMatchObject({ actor_kind: "user", performed_by_user_id: DONO });
+    });
+
+    it("a automação continua segura pela marca, mesmo com a tarefa apagada", async () => {
+      const db = dbCom({ aplicacoes: JA, tarefas: [] });
+      expect(await aplicar(db)).toEqual({ ok: true, ja_aplicado: true, tarefa_ids: [] });
+    });
   });
 
   it("ciclo encerrado de outro plano não trava este", async () => {

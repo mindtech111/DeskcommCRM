@@ -9,6 +9,8 @@ vi.mock("@/lib/leads/activity-write-failure", () => ({
   registraFalhaDeAtividade: vi.fn(async () => undefined),
 }));
 
+import { audit } from "@/lib/audit";
+import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "./encerramento";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -266,6 +268,27 @@ describe("encerraDemanda", () => {
         motivo: "Lead optou em outra solução",
       }),
     ).rejects.toMatchObject({ code: "lost_reason_invalid", status: 422 });
+  });
+
+  it("o texto de 'Outro' vai para a linha do tempo — a coluna segue `other`, e o audit não o guarda", async () => {
+    vi.mocked(emitLeadActivity).mockClear();
+    vi.mocked(audit).mockClear();
+    const db = makeDb({ leads: [baseLead()], stages: baseStages() });
+
+    await encerraDemanda(db.client as never, ctx, {
+      leadId: LEAD,
+      desfecho: "lost",
+      motivo: "other",
+      detalheDaPerda: "  Mudou de cidade ",
+    });
+
+    expect(db.updates[0]).toMatchObject({ lost_reason: "other" });
+    expect(vi.mocked(emitLeadActivity).mock.calls[0]?.[1]).toMatchObject({
+      reason: "Perdido — Mudou de cidade",
+      payload: { desfecho: "lost", lost_detail: "Mudou de cidade" },
+    });
+    // `api_audit_log` é só-inclusão: a anonimização da LGPD não o alcança.
+    expect(JSON.stringify(vi.mocked(audit).mock.calls)).not.toContain("Mudou de cidade");
   });
 
   // ── CAMPOS OBRIGATÓRIOS E MOTIVO DE GANHO (issue #1536) ────────────────────

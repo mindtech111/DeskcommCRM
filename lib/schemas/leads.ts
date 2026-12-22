@@ -214,6 +214,11 @@ export function categoriaPadraoDoMotivo(valor: string): CategoriaDePerda | undef
  */
 export const loseLeadSchema = z.object({
   lost_reason: z.string().min(1, "lost_reason é obrigatório").max(500),
+  /**
+   * O que a pessoa escreveu em "Outro". Vai para a linha do tempo, não para a
+   * coluna: `lost_reason` segue `other`, e o relatório continua agrupando.
+   */
+  lost_detail: z.string().trim().max(500).optional(),
 });
 export type LoseLeadInput = z.infer<typeof loseLeadSchema>;
 
@@ -304,6 +309,8 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
        * `lib/leads/motivo-da-perda.ts`.
        */
       lost_reason: z.string().max(500).optional(),
+      /** O texto livre de "Outro", como em `loseLeadSchema.lost_detail`. */
+      lost_detail: z.string().trim().max(500).optional(),
       /**
        * Valor aplicado aos negócios do lote que entram em etapa de ganho sem
        * valor. Quem já tem valor maior que zero conserva o seu.
