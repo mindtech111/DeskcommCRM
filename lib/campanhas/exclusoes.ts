@@ -24,6 +24,8 @@ import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
+
 /**
  * O hash do endereço. Normaliza antes: o que entra pela tela pode vir com
  * espaço, traço e parêntese, e `+55 (48) 99999-0000` tem de casar com
@@ -37,10 +39,27 @@ export function hashDoEndereco(bruto: string): string {
   return createHash("sha256").update(normalizado, "utf8").digest("hex");
 }
 
-/** Só dígitos, com o `+` na frente — a mesma forma de `contacts.phone_number`. */
+/**
+ * DDD + número brasileiro digitado sem o 55: celular com o nono (11 dígitos) ou
+ * número de 8 dígitos (10 no total). Quem não cabe aqui é tratado como número de
+ * outro país: `12025551234` tem 11 dígitos e não é celular brasileiro.
+ */
+const BR_SEM_DDI = /^[1-9][1-9](?:9\d{8}|[2-9]\d{7})$/;
+
+/**
+ * A mesma forma de `contacts.phone_number`: `+`, código do país e, no celular
+ * brasileiro, o nono dígito.
+ *
+ * Quem cadastra digita como fala o número, sem o 55 ou sem o 9. Só com os
+ * dígitos, o cadastro era aceito e a pessoa continuava recebendo a campanha.
+ */
 export function normalizarEndereco(bruto: string): string {
-  const digitos = (bruto ?? "").replace(/\D/g, "");
-  return digitos === "" ? "" : `+${digitos}`;
+  const texto = (bruto ?? "").trim();
+  // O zero de discagem (`011…`, `0055…`) nunca faz parte do número.
+  const digitos = texto.replace(/\D/g, "").replace(/^0+/, "");
+  if (digitos === "") return "";
+  const semDdi = !texto.startsWith("+") && BR_SEM_DDI.test(digitos);
+  return canonicalPhoneBR(semDdi ? `+55${digitos}` : `+${digitos}`);
 }
 
 /** Os últimos dígitos, para a tela. Nunca o número inteiro. */
