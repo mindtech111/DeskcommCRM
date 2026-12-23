@@ -4631,7 +4631,10 @@ async function executarTurnoDoAgente(
     const vaiClassificar = classificadoresDoTurno({
       jobKind: job?.kind ?? null,
       estagioLigado: deps.knobs.stageClassifier !== undefined,
-      temQuemConfirmeOEstagio: rawTools.update_lead_state !== undefined,
+      // No rascunho a mudança de etapa nunca é executada: sugerir seria uma
+      // chamada de IA a mais sobre a conversa, sem ninguém para confirmar.
+      temQuemConfirmeOEstagio:
+        rawTools.update_lead_state !== undefined && preview?.kind !== 'assisted',
       manipulacaoLigada,
       ultimaMensagemDoCliente: skillSignal,
     });
@@ -4763,6 +4766,7 @@ async function executarTurnoDoAgente(
       caseAwaitingLeadBlock,
       roteiro?.bloco ?? '',
       preview?.feedback ? '## Revisão humana deste atendimento\n' + preview.feedback : '',
+      preview?.instrucaoDoTurno ?? '',
     ].filter((b) => b !== '');
     const openingText =
       openingSuffixes.length === 0
@@ -5713,14 +5717,53 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
       }
       const { generateReplyDraft } = await import('./reply-drafts');
       if (!job.contact_id) throw new Error('reply_without_contact');
-      await generateReplyDraft(pool, deps, {
+      const pedido = {
         organizationId: job.organization_id,
         conversationId: payload.conversation_id,
         contactId: job.contact_id,
         channelId: payload.channel_session_id,
         boundary: currentExecutionBoundary() ?? undefined,
         agent: operationAgent,
-      });
+      };
+      const triagem = operationAgent.triagemForaDoHorario;
+      const janela = operationAgent.janelaDeAtendimento;
+      const agora = deps.clock?.() ?? new Date();
+      // FORA DO HORÁRIO, e só se a organização ligou: a triagem responde dentro
+      // dos limites de `triagem-fora-do-horario.ts`. Em qualquer outro caso o
+      // assistido segue só rascunhando.
+      if (triagem && janela && !operationAgent.pausedAt && msAteAJanelaAbrir(janela, agora) !== null) {
+        const { atendeForaDoHorario, portasDaTriagem } = await import('./triagem-fora-do-horario');
+        const desfecho = await atendeForaDoHorario(
+          portasDaTriagem(pool, deps.crmCfg.supabase, {
+            organizationId: pedido.organizationId,
+            conversationId: pedido.conversationId,
+            contactId: pedido.contactId,
+            channelSessionId: pedido.channelId,
+            janela,
+            aviso: operationAgent.avisoForaDoHorario ?? null,
+            agora,
+            geraRascunho: (turnInstruction, generationToken) =>
+              generateReplyDraft(pool, deps, { ...pedido, turnInstruction, generationToken }),
+            log: deps.log,
+          }),
+          {
+            organizationId: pedido.organizationId,
+            contactId: pedido.contactId,
+            channelSessionId: pedido.channelId,
+            janela,
+            triagem,
+            agora,
+          },
+        );
+        deps.log.info('triagem fora do horário', {
+          job_id: job.id,
+          conversation_id: payload.conversation_id,
+          enviada: desfecho.enviada,
+          motivo: desfecho.motivo,
+        });
+        if (desfecho.enviada || desfecho.temRascunho) return;
+      }
+      await generateReplyDraft(pool, deps, pedido);
       return;
     }
     if (operationAgent?.pausedAt) return;
