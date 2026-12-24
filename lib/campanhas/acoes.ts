@@ -19,6 +19,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ApiErrorCode } from "@/lib/api/errors";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
+import { problemaDoModelo } from "@/lib/channels/conferir-modelo";
+import { canalExigeTemplate } from "@/lib/channels/exige-template";
 
 import { baseLegalValida, motivoParaExcluir, recusouMarketing } from "./elegibilidade";
 import { ehStatusDaCampanha, podeTransitar } from "./maquina-de-estados";
@@ -27,6 +29,7 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
 import { renderizar } from "./renderizador";
 import {
+  classificarFalhaDeDisparo,
   idiomaDoTemplate,
   interpolarValoresDoTemplate,
   valoresDoTemplateComoTexto,
@@ -126,6 +129,25 @@ function faltaParaEnviar(c: CampanhaCarregada): Recusa | null {
     };
   }
   return null;
+}
+
+/** No canal que exige modelo: ele existe, está aprovado e tem todos os campos? */
+async function faltaNoModelo(admin: SupabaseClient, c: CampanhaCarregada): Promise<Recusa | null> {
+  const { data } = await admin
+    .from("channel_sessions")
+    .select("provider")
+    .eq("organization_id", c.organization_id)
+    .eq("id", c.channel_session_id)
+    .maybeSingle();
+  if (!canalExigeTemplate((data as { provider?: string | null } | null)?.provider)) return null;
+  const mensagem = await problemaDoModelo(admin, {
+    organizationId: c.organization_id,
+    channelSessionId: c.channel_session_id,
+    nome: c.meta_template_name,
+    idioma: idiomaDoTemplate(c.meta_template_language),
+    valores: valoresDoTemplateComoTexto(c.meta_template_values),
+  });
+  return mensagem ? { ok: false, codigo: "campanha_conteudo_invalido", mensagem, status: 422 } : null;
 }
 
 /** Já saiu alguma mensagem desta campanha? Reconstruir snapshot depois disso é proibido. */
@@ -240,7 +262,7 @@ export async function iniciarAcao(
   c: CampanhaCarregada,
   agora: Date,
 ): Promise<Desfecho<{ retomada: boolean }>> {
-  const recusa = recusaDeTransicao(c.status, "running") ?? faltaParaEnviar(c);
+  const recusa = recusaDeTransicao(c.status, "running") ?? faltaParaEnviar(c) ?? (await faltaNoModelo(admin, c));
   if (recusa) return recusa;
 
   const { count } = await admin
@@ -265,6 +287,9 @@ export async function iniciarAcao(
       started_at: agora.toISOString(),
       paused_at: null,
       scheduled_at: null,
+      // O problema que parou a campanha foi resolvido: a tela não o repete.
+      failure_code: null,
+      failure_detail: null,
     })
     .eq("id", c.id)
     .eq("status", c.status)
@@ -279,7 +304,7 @@ export async function agendarAcao(
   quando: Date,
   agora: Date,
 ): Promise<Desfecho> {
-  const recusa = recusaDeTransicao(c.status, "scheduled") ?? faltaParaEnviar(c);
+  const recusa = recusaDeTransicao(c.status, "scheduled") ?? faltaParaEnviar(c) ?? (await faltaNoModelo(admin, c));
   if (recusa) return recusa;
   if (quando.getTime() <= agora.getTime()) {
     return {
@@ -402,7 +427,7 @@ export async function testarAcao(
   agora: Date,
   fuso: string,
 ): Promise<Desfecho<{ status: string }>> {
-  const recusa = faltaParaEnviar(c);
+  const recusa = faltaParaEnviar(c) ?? (await faltaNoModelo(admin, c));
   if (recusa) return recusa;
 
   const { data: contato } = await admin
@@ -526,11 +551,16 @@ export async function testarAcao(
   );
 
   const status = (mensagem as { status?: string }).status ?? "desconhecido";
-  if (status === "failed") {
+  if (status === "failed" || (status === "queued" && nomeModelo !== "")) {
+    const recusada = mensagem as { error_code?: string | null; error_message?: string | null };
+    const motivo =
+      status === "queued"
+        ? "O número oficial está sem acesso à Meta. Refaça a conexão."
+        : classificarFalhaDeDisparo(recusada.error_code, recusada.error_message).motivo;
     return {
       ok: false,
       codigo: "campanha_canal_indisponivel",
-      mensagem: "O envio de teste falhou no canal. Verifique a conexão antes de iniciar a campanha.",
+      mensagem: `O envio de teste falhou. ${motivo}`,
       status: 409,
     };
   }

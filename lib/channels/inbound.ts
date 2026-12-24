@@ -31,7 +31,7 @@ import {
 import { sincronizarSaudeDaConexao } from "./health";
 import { lerEnvelopeMeta } from "./meta/envelope";
 import { ingestMetaAppContactSync, ingestMetaEcho, ingestMetaInbound } from "./meta/ingest";
-import { parseMetaWebhook } from "./meta/webhook";
+import { estadoDoModelo, parseMetaWebhook } from "./meta/webhook";
 import { samePhone } from "./phone-variants";
 import {
   atualizarEspelhoDoTemplate,
@@ -436,13 +436,18 @@ async function datafyInbound(
       continue;
     }
     if (e.kind === "template_status") {
+      const estado = estadoDoModelo(e.event);
+      if (!estado) {
+        desfechos.push("ignorado");
+        continue;
+      }
       // A revisão da plataforma decide depois da criação: sem isto a definição
       // ficava PENDING no espelho até alguém clicar em Sincronizar, e o seletor
       // do inbox não a oferecia. Escopo pela CONEXÃO desta entrega — a coluna
       // `waba_id` do espelho deste canal guarda o número, não a conta.
       const { error } = await admin
         .from("meta_templates")
-        .update({ status: e.event, rejected_reason: e.reason, updated_at: agora })
+        .update({ status: estado, rejected_reason: e.reason, updated_at: agora })
         .eq("organization_id", orgId)
         .eq("channel_session_id", input.session.id)
         .eq("name", e.templateName)

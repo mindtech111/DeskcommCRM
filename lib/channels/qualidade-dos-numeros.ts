@@ -16,7 +16,7 @@ export interface QualidadeDoNumero {
   telefone: string | null;
   /** GREEN / YELLOW / RED / UNKNOWN, como a plataforma devolve. */
   qualidade: string | null;
-  /** Nível de limite de conversas por dia (ex.: TIER_250). */
+  /** Nível de limite do portfólio: pessoas por 24 horas (ex.: TIER_250). */
   limite: string | null;
   erro: string | null;
 }
@@ -50,16 +50,25 @@ export async function qualidadeDosNumerosOficiais(
           phoneNumberId: s.meta_phone_number_id!,
         });
         if (!creds) return { ...base, erro: "sem credencial" };
-        const res = await fetch(
-          `${graphBaseUrl()}/${s.meta_phone_number_id}?fields=display_phone_number,quality_rating,messaging_limit_tier`,
-          { headers: { Authorization: `Bearer ${creds.token}` }, signal: AbortSignal.timeout(10_000) },
-        );
-        const body = (await res.json().catch(() => ({}))) as {
-          display_phone_number?: string;
-          quality_rating?: string;
-          messaging_limit_tier?: string;
-          error?: { message?: string };
+        const ler = async (campos: string) => {
+          const res = await fetch(`${graphBaseUrl()}/${s.meta_phone_number_id}?fields=${campos}`, {
+            headers: { Authorization: `Bearer ${creds.token}` },
+            signal: AbortSignal.timeout(10_000),
+          });
+          const body = (await res.json().catch(() => ({}))) as {
+            display_phone_number?: string;
+            quality_rating?: string;
+            whatsapp_business_manager_messaging_limit?: string;
+            error?: { code?: number; message?: string };
+          };
+          return { res, body };
         };
+        // O limite é do portfólio desde que a Meta aposentou `messaging_limit_tier`.
+        // Se a versão da API recusar o campo (código 100), o resto ainda é lido.
+        let { res, body } = await ler(
+          "display_phone_number,quality_rating,whatsapp_business_manager_messaging_limit",
+        );
+        if (body.error?.code === 100) ({ res, body } = await ler("display_phone_number,quality_rating"));
         if (!res.ok || body.error) {
           return { ...base, erro: (body.error?.message ?? `HTTP ${res.status}`).slice(0, 200) };
         }
@@ -67,7 +76,7 @@ export async function qualidadeDosNumerosOficiais(
           ...base,
           telefone: body.display_phone_number ?? null,
           qualidade: body.quality_rating ?? null,
-          limite: body.messaging_limit_tier ?? null,
+          limite: body.whatsapp_business_manager_messaging_limit ?? null,
         };
       } catch (err) {
         return { ...base, erro: err instanceof Error ? err.message.slice(0, 200) : "erro" };

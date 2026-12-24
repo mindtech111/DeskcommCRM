@@ -32,7 +32,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { fail } from "@/lib/api/wrappers";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { lerEnvelopeMeta } from "@/lib/channels/meta/envelope";
-import { parseMetaWebhook, verificationChallenge, verifyMetaSignature } from "@/lib/channels/meta/webhook";
+import { estadoDoModelo, parseMetaWebhook, verificationChallenge, verifyMetaSignature } from "@/lib/channels/meta/webhook";
 import { entregaImplicita, statusUpdate } from "@/lib/channels/meta/status-update";
 import { ingestMetaAppContactSync, ingestMetaEcho, ingestMetaInbound } from "@/lib/channels/meta/ingest";
 import { metaSessionByWebhookToken } from "@/lib/channels/meta/session";
@@ -195,9 +195,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     }
 
     if (e.kind === "template_status") {
+      const estado = estadoDoModelo(e.event);
+      if (!estado) continue;
       await admin
         .from("meta_templates")
-        .update({ status: e.event, rejected_reason: e.reason, updated_at: now })
+        .update({ status: estado, rejected_reason: e.reason, updated_at: now })
         .eq("organization_id", session.organizationId)
         .eq("waba_id", e.wabaId)
         .eq("name", e.templateName)

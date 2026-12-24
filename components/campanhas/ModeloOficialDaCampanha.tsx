@@ -18,7 +18,7 @@ export function ModeloOficialDaCampanha(props: {
   nome: string;
   idioma: string;
   valores: Record<string, string>;
-  onNome: (nome: string, idioma: string, corpo: string) => void;
+  onNome: (nome: string, idioma: string, corpo: string, salvos: Record<string, string>) => void;
   onValor: (chave: string, valor: string) => void;
 }) {
   const t = useT();
@@ -41,18 +41,23 @@ export function ModeloOficialDaCampanha(props: {
             const [nome, idioma] = e.target.value.split("::");
             const modelo = aprovados.find((m) => m.name === nome && m.language === idioma);
             const corpo = modelo?.previews?.find((p) => p.onde === "corpo")?.text ?? modelo?.name ?? "";
-            props.onNome(nome ?? "", idioma ?? "pt_BR", corpo);
+            props.onNome(nome ?? "", idioma ?? "pt_BR", corpo, modelo?.savedValues ?? {});
           }}
         >
           <option value="">{t("Escolha um modelo")}</option>
           {aprovados.map((m) => (
             <option key={`${m.name}::${m.language}`} value={`${m.name}::${m.language}`}>
-              {m.name} ({m.language})
+              {m.name} ({m.language}){m.category === "MARKETING" ? ` · ${t("Marketing")}` : m.category === "UTILITY" ? ` · ${t("Utilidade")}` : ""}
             </option>
           ))}
         </select>
         {lista.isLoading && (
           <p className="text-sm text-muted-foreground">{t("Carregando modelos…")}</p>
+        )}
+        {!lista.isLoading && props.nome && aprovados.length > 0 && !escolhido && (
+          <p className="text-sm text-warning-fg">
+            {t("O modelo desta campanha não está mais aprovado neste número. Escolha outro.")}
+          </p>
         )}
         {!lista.isLoading && aprovados.length === 0 && (
           <p className="text-sm text-warning-fg">

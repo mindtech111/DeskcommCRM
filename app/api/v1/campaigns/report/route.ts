@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { categoriasDosModelos } from "@/lib/campanhas/categoria-do-modelo";
 import { linhaDoCrm, linhaImportada, ordenarRelatorio } from "@/lib/campanhas/relatorio";
 import { createClient } from "@/lib/supabase/server";
 
@@ -48,9 +49,15 @@ export async function GET(): Promise<Response> {
   const porId = new Map(
     ((numeros.data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => [r.campaign_id as string, r]),
   );
+  const doCrm = (campanhas.data ?? []) as unknown as Array<Record<string, unknown>>;
+  const categorias = await categoriasDosModelos(
+    supabase,
+    orgId,
+    doCrm.map((c) => c.meta_template_name as string | null),
+  );
   const linhas = [
-    ...((campanhas.data ?? []) as unknown as Array<Record<string, unknown>>).map((c) =>
-      linhaDoCrm(c, porId.get(c.id as string)),
+    ...doCrm.map((c) =>
+      linhaDoCrm(c, porId.get(c.id as string), categorias.get(c.meta_template_name as string)),
     ),
     ...((importadas.data ?? []) as unknown as Array<Record<string, unknown>>).map(linhaImportada),
   ];

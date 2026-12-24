@@ -270,3 +270,46 @@ describe("parseMetaWebhook", () => {
     expect(parseMetaWebhook({ object: "whatsapp_business_account" })).toEqual([]);
   });
 });
+
+describe("avisos da Meta que mudam campanha e modelo", () => {
+  it("reativado, em risco e desarquivado continuam aprovados; bloqueio de edição não muda nada", async () => {
+    const { estadoDoModelo } = await import("@/lib/channels/meta/webhook");
+    expect(["REINSTATED", "FLAGGED", "UNARCHIVED", "PAUSED", "LOCKED"].map(estadoDoModelo)).toEqual([
+      "APPROVED",
+      "APPROVED",
+      "APPROVED",
+      "PAUSED",
+      null,
+    ]);
+  });
+
+  it("lê mensagem e recusa no mesmo aviso, com o detalhe da recusa", async () => {
+    const { parseMetaWebhook } = await import("@/lib/channels/meta/webhook");
+    const eventos = parseMetaWebhook({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          id: "W",
+          changes: [
+            {
+              field: "messages",
+              value: {
+                metadata: { phone_number_id: "P" },
+                messages: [{ id: "a", from: "5511", timestamp: "1700000000", type: "text", text: { body: "oi" } }],
+                statuses: [
+                  {
+                    id: "b",
+                    status: "failed",
+                    errors: [{ code: 131042, title: "Payment issue", error_data: { details: "Cartão recusado" } }],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    expect(eventos.map((e) => e.kind)).toEqual(["inbound_message", "message_status"]);
+    expect(eventos[1]).toMatchObject({ errorCode: 131042, errorTitle: "Cartão recusado" });
+  });
+});

@@ -555,11 +555,11 @@ export function NovaCampanha() {
             nome={modeloNome}
             idioma={modeloIdioma}
             valores={modeloValores}
-            onNome={(nomeDoModelo, idioma, corpo) => {
+            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
               setModeloNome(nomeDoModelo);
               setModeloIdioma(idioma || "pt_BR");
               setTexto(corpo);
-              setModeloValores({});
+              setModeloValores(salvos);
             }}
             onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
           />

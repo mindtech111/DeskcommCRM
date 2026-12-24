@@ -32,6 +32,7 @@ import { deriveTemplateContract, describeAddress } from "@/lib/channels/meta/tem
 import { slotKey } from "@/lib/channels/meta/build-components";
 import { syncTemplates } from "@/lib/channels/meta/template-sync";
 import { mesclarValoresSalvos } from "@/lib/channels/meta/valores-salvos";
+import { problemasDoModelo } from "@/lib/channels/regras-do-modelo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const corpoDeGestaoSchema = z.discriminatedUnion("acao", [
@@ -153,14 +154,16 @@ export async function GET(): Promise<NextResponse> {
 
   const sessao = await metaSessionForOrg(r.orgId);
   const admin = createAdminClient();
-  const { data, error } = await admin
+  let consulta = admin
     .from("meta_templates")
     .select(
       "name, language, status, category, rejected_reason, quality_score, parameter_format, contract_hash, components, synced_at, saved_values",
     )
-    .eq("organization_id", r.orgId)
-    .order("status")
-    .order("name");
+    .eq("organization_id", r.orgId);
+  // Só a conta conectada HOJE: modelo de uma conta antiga aparecia como aprovado
+  // e a campanha o oferecia, mas o envio sai por outra conta e seria recusado.
+  if (sessao?.wabaId) consulta = consulta.eq("waba_id", sessao.wabaId);
+  const { data, error } = await consulta.order("status").order("name");
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
@@ -243,6 +246,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("validation_failed", "Faltam nome, idioma ou conteúdo.", 422, { requestId });
   }
 
+  if (acao?.success && (acao.data.acao === "criar" || acao.data.acao === "editar")) {
+    const problemas = problemasDoModelo(acao.data.components);
+    if (problemas.length > 0) {
+      return fail("validation_failed", problemas.join(" "), 422, { requestId, details: { problemas } });
+    }
+  }
+
   if (acao?.success && acao.data.acao !== "sincronizar") {
     const adapter = getAdapter(CHANNEL_PROVIDER_META);
     if (!adapter.templates) {
@@ -274,7 +284,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               requestId,
               details: {
                 usos: gestao.usos.map(
-                  (u) => `${u.tipo === "fluxo" ? "Follow-up" : "Agente"} «${u.nome}»`,
+                  (u) => `${u.tipo === "fluxo" ? "Follow-up" : u.tipo === "campanha" ? "Campanha" : "Agente"} «${u.nome}»`,
                 ),
               },
             },

@@ -163,6 +163,7 @@ const n = (v: unknown): number => {
 export function linhaDoCrm(
   c: Record<string, unknown>,
   r: Record<string, unknown> | undefined,
+  categoria?: string | null,
 ): LinhaDoRelatorio {
   const entregues = n(r?.delivered_count);
   const modelo = (c.meta_template_name as string | null) ?? null;
@@ -185,7 +186,7 @@ export function linhaDoCrm(
     pedidos: n(r?.order_count),
     receita_centavos: n(r?.revenue_cents),
     // Só o canal por modelo é cobrado por mensagem.
-    custo_centavos: modelo ? Math.round(custoEstimadoDaCampanha(entregues) * 100) : 0,
+    custo_centavos: modelo ? Math.round(custoEstimadoDaCampanha(entregues, categoria) * 100) : 0,
   };
 }
 

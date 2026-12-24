@@ -95,12 +95,12 @@ describe("códigos de recusa da plataforma", () => {
     expect(classificarFalhaDeDisparo("80007", null).classe).toBe("ritmo_da_plataforma");
   });
 
-  it("131026 e modelo inexistente falham o destinatário com motivo em português", () => {
+  it("131026 falha só o destinatário; modelo inexistente para a campanha", () => {
     const numero = classificarFalhaDeDisparo("meta_131026", "undeliverable");
     expect(numero.classe).toBe("permanente");
     expect(numero.motivo).toMatch(/Número inválido/);
     const modelo = classificarFalhaDeDisparo("template_missing", null);
-    expect(modelo.classe).toBe("permanente");
+    expect(modelo.classe).toBe("exige_pausa");
     expect(modelo.motivo).toMatch(/Modelo não encontrado/);
   });
 });

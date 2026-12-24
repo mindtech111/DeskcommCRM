@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { categoriasDosModelos } from "@/lib/campanhas/categoria-do-modelo";
 import { FUSO_DO_LIMITE_DIARIO, valoresDoTemplateComoTexto } from "@/lib/campanhas/disparo-oficial";
 import { funilDoCrm, linhaDoCrm, segmentacaoDoFiltro, type PontoDaSerie } from "@/lib/campanhas/relatorio";
 import { textoDoModelo } from "@/lib/campanhas/texto-do-modelo";
@@ -54,7 +55,9 @@ export async function GET(
 
   const c = campanha.data as unknown as Record<string, unknown>;
   const r = ((numeros.data ?? []) as unknown as Array<Record<string, unknown>>)[0];
-  const resumo = linhaDoCrm(c, r);
+  const nomeDoModelo = c.meta_template_name as string | null;
+  const categorias = await categoriasDosModelos(supabase, orgId, [nomeDoModelo]);
+  const resumo = linhaDoCrm(c, r, categorias.get(nomeDoModelo ?? ""));
   const pontos: PontoDaSerie[] = ((serie.data ?? []) as unknown as Array<Record<string, unknown>>).map((p) => ({
     momento: String(p.momento).slice(0, porHora ? 16 : 10),
     lidas: Number(p.lidas),

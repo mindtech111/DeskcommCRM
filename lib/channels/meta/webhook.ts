@@ -80,6 +80,29 @@ export function verificationChallenge(
   return params.get("hub.challenge");
 }
 
+/**
+ * O aviso da Meta → o estado que o espelho guarda. `null` = o aviso não muda se
+ * o modelo pode sair.
+ *
+ * O aviso usa mais palavras que a lista de modelos: `REINSTATED` (voltou da
+ * pausa), `FLAGGED` (qualidade em risco) e `UNARCHIVED` continuam enviáveis.
+ * Gravados crus, tiravam um modelo aprovado da campanha.
+ */
+export function estadoDoModelo(evento: string): string | null {
+  switch (evento.toUpperCase()) {
+    case "REINSTATED":
+    case "FLAGGED":
+    case "UNARCHIVED":
+      return "APPROVED";
+    case "LOCKED":
+    case "LIMIT_EXCEEDED":
+    case "UNKNOWN":
+      return null;
+    default:
+      return evento.toUpperCase();
+  }
+}
+
 /** Um template mudou de estado na Meta — o evento que a Fase 3a persegue. */
 export interface TemplateStatusEvent {
   kind: "template_status";
@@ -345,7 +368,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             referral: raw.referral ?? null,
           });
         }
-        continue;
+        // Sem `continue`: o mesmo aviso pode trazer `statuses[]` das nossas.
       }
 
       if (change.field === "messages" && Array.isArray(v.statuses)) {
@@ -363,7 +386,9 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             status: str(raw.status) ?? "unknown",
             recipient: str(raw.recipient_id),
             errorCode: typeof first.code === "number" ? first.code : null,
-            errorTitle: str(first.title),
+            // `details` diz O QUE falhou; o título costuma ser genérico.
+            errorTitle:
+              str((first.error_data as Record<string, unknown> | undefined)?.details) ?? str(first.title),
             occurredAt: instanteDaMeta(raw.timestamp),
           });
         }
