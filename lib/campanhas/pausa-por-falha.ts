@@ -70,6 +70,8 @@ export async function pausarPorFalha(
       sending_at: null,
       sent_at: null,
       next_attempt_at: null,
+      // O problema era da conta, não da pessoa: não gasta as tentativas dela.
+      attempt_count: 0,
       // Solto da mensagem recusada: um aviso atrasado dela não mexe mais aqui.
       message_id: null,
       last_error_code: entrada.codigo,

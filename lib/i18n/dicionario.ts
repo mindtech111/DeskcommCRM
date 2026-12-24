@@ -6914,7 +6914,7 @@ export const DICIONARIO: Traducoes = {
   "Exemplo do valor": { es: "Ejemplo del valor" },
   "entregues × R$ 0,035, tabela de utilidade da Meta para o Brasil": { es: "entregados × R$ 0,035, tarifa de utilidad de Meta para Brasil" },
   "A campanha parou sozinha": { es: "La campaña se detuvo sola" },
-  "Quem ainda não recebeu continua na lista. Resolva e clique em Retomar.": { es: "Quien aún no la recibió sigue en la lista. Resuélvelo y haz clic en Reanudar." },
+  "Quem ainda está na fila continua. Resolva e clique em Retomar.": { es: "Quien aún está en la fila continúa. Resuélvelo y haz clic en Reanudar." },
   Marketing: { es: "Marketing" },
   Utilidade: { es: "Utilidad" },
   "O modelo desta campanha não está mais aprovado neste número. Escolha outro.": { es: "La plantilla de esta campaña ya no está aprobada en este número. Elige otra." },

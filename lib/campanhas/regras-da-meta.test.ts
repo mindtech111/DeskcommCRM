@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
 import { classificarFalhaDeDisparo, codigoDaFalha, custoEstimadoDaCampanha, deveParar } from "./disparo-oficial";
-import { aplicarFalhaOficialNaCampanha } from "./falha-oficial";
+import { aplicarFalhaOficialNaCampanha, aplicarRecusaQueChegouAntes } from "./falha-oficial";
 import { registrarExcecaoDoEnvio, registrarFalhaDoEnvio } from "./rodada";
 
 type Linha = Record<string, unknown>;
@@ -169,6 +169,16 @@ describe("recusa que chega depois, pelo aviso da Meta", () => {
     db = banco({ campaigns: [campanha], campaign_recipients: [alvo, ...outras], contacts: [contato] });
     await avisar("139999");
     expect(campanha.status).toBe("paused");
+  });
+
+  it("a recusa que chegou antes de a rodada registrar o envio não se perde", async () => {
+    Object.assign(alvo, { status: "sent", sent_at: AGORA.toISOString() });
+    const mensagem = { id: "m1", organization_id: "o1", status: "failed", error_code: "131042", error_message: "x" };
+    db = banco({ campaigns: [campanha], campaign_recipients: [alvo], contacts: [contato], messages: [mensagem] });
+    expect(await aplicarRecusaQueChegouAntes(db, "o1", "m1")).toBe(true);
+    expect([campanha.status, alvo.status, alvo.attempt_count]).toEqual(["paused", "pending", 0]);
+    mensagem.status = "sent";
+    expect(await aplicarRecusaQueChegouAntes(db, "o1", "m1")).toBe(false);
   });
 
   it("mensagem entregue não é mexida por aviso atrasado", async () => {

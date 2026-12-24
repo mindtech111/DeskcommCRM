@@ -59,6 +59,7 @@ import {
   valoresDoTemplateComoTexto,
   vinteEQuatroHorasDepois,
 } from "./disparo-oficial";
+import { aplicarRecusaQueChegouAntes } from "./falha-oficial";
 import { pausarPorFalha, pausarSeRepetirAFalha } from "./pausa-por-falha";
 import { CODIGO_RECUSA_DE_MARKETING, registrarRecusaDeMarketing } from "./recusa-de-marketing";
 import { textoDoModelo } from "./texto-do-modelo";
@@ -670,6 +671,9 @@ async function rodarUmaCampanha(
       })
       .eq("id", alvo.id)
       .eq("status", "sending");
+    if (exigeTemplate && (await aplicarRecusaQueChegouAntes(admin, campanha.organization_id, idDaMensagem))) {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "recusada:aviso_antes_do_registro" };
+    }
 
     return {
       enviadas: 1,

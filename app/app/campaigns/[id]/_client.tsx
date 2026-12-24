@@ -276,7 +276,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
               {": "}
               {c.failure_detail ? t(c.failure_detail) : c.failure_code}
               {c.status === "paused" && c.failure_detail
-                ? ` ${t("Quem ainda não recebeu continua na lista. Resolva e clique em Retomar.")}`
+                ? ` ${t("Quem ainda está na fila continua. Resolva e clique em Retomar.")}`
                 : null}
             </p>
           )}

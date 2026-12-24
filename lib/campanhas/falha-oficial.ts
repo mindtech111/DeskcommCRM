@@ -110,6 +110,32 @@ export async function aplicarFalhaOficialNaCampanha(
   );
 }
 
+/**
+ * A recusa pode chegar ANTES de a rodada ligar a mensagem ao destinatário: o
+ * aviso não acha ninguém e se perde. Chamada logo depois dessa ligação.
+ */
+export async function aplicarRecusaQueChegouAntes(
+  admin: SupabaseClient,
+  organizationId: string,
+  messageId: string,
+): Promise<boolean> {
+  const { data } = await admin
+    .from("messages")
+    .select("status, error_code, error_message")
+    .eq("organization_id", organizationId)
+    .eq("id", messageId)
+    .maybeSingle();
+  const m = data as { status: string; error_code: string | null; error_message: string | null } | null;
+  if (m?.status !== "failed") return false;
+  await aplicarFalhaOficialNaCampanha(admin, {
+    organizationId,
+    messageId,
+    errorCode: m.error_code,
+    errorMessage: m.error_message,
+  });
+  return true;
+}
+
 /** Só campanha em andamento ou pausada volta a enviar; encerrada não reabre. */
 async function campanhaAberta(admin: SupabaseClient, organizationId: string, id: string): Promise<boolean> {
   const { data } = await admin
