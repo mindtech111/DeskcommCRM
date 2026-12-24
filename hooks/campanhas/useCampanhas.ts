@@ -48,6 +48,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   prepared_at: string | null;
   paused_at: string | null;
   failure_code: string | null;
+  /** O motivo em português, quando a campanha parou sozinha. */
+  failure_detail?: string | null;
   intervalo_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
@@ -59,6 +61,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   daily_limit?: number | null;
   /** O texto do modelo aprovado, com as variáveis visíveis. `null` = sem modelo ou fora do espelho. */
   texto_do_modelo?: string | null;
+  /** MARKETING, UTILITY…: decide o preço por mensagem. */
+  categoria_do_modelo?: string | null;
 }
 
 export interface Destinatario {

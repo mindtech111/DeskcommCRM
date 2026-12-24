@@ -45,6 +45,7 @@ import { logger } from "@/lib/logger";
 import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 
 import { canalExigeTemplate } from "@/lib/channels/exige-template";
+import { folgaDaContaOficial } from "@/lib/channels/limite-oficial";
 
 import {
   classificarFalhaDeDisparo,
@@ -52,9 +53,15 @@ import {
   idiomaDoTemplate,
   interpolarValoresDoTemplate,
   limiteDiarioEfetivo,
+  MAX_TENTATIVAS,
+  MOTIVO_FORA_DA_CAMPANHA,
   proximaMeiaNoiteDoLimite,
   valoresDoTemplateComoTexto,
+  vinteEQuatroHorasDepois,
 } from "./disparo-oficial";
+import { aplicarRecusaQueChegouAntes } from "./falha-oficial";
+import { pausarPorFalha, pausarSeRepetirAFalha } from "./pausa-por-falha";
+import { CODIGO_RECUSA_DE_MARKETING, registrarRecusaDeMarketing } from "./recusa-de-marketing";
 import { textoDoModelo } from "./texto-do-modelo";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
 import { hashDoEndereco } from "./exclusoes";
@@ -241,6 +248,7 @@ interface DestinatarioRow {
   contact_id: string;
   recipient_address: string | null;
   rendered_body: string | null;
+  attempt_count?: number | null;
   contacts: {
     id: string;
     name: string | null;
@@ -261,7 +269,7 @@ async function rodarUmaCampanha(
   const { data: fila } = await admin
     .from("campaign_recipients")
     .select(
-      "id, contact_id, recipient_address, rendered_body, " +
+      "id, contact_id, recipient_address, rendered_body, attempt_count, " +
         "contacts(id, name, display_name, phone_number, is_blocked, is_personal, is_anonymized, consent)",
     )
     .eq("campaign_id", campanha.id)
@@ -392,9 +400,8 @@ async function rodarUmaCampanha(
     .eq("organization_id", campanha.organization_id)
     .eq("id", campanha.channel_session_id)
     .maybeSingle();
-  const exigeTemplate = canalExigeTemplate(
-    (canalPrincipal as { provider?: string | null } | null)?.provider,
-  );
+  const provedor = (canalPrincipal as { provider?: string | null } | null)?.provider;
+  const exigeTemplate = canalExigeTemplate(provedor);
   const volumeDiario = volumeDiarioDoFiltro(campanha.audience_filter);
   const tetoDoDia = limiteDiarioEfetivo({
     dailyLimit: campanha.daily_limit,
@@ -413,6 +420,22 @@ async function rodarUmaCampanha(
         .eq("status", "pending");
       return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_diario" };
     }
+  }
+
+  // O limite da CONTA oficial, somando tudo o que já saiu nas últimas 24 horas.
+  const folga = await folgaDaContaOficial(admin, pool, {
+    organizationId: campanha.organization_id,
+    channelSessionId: campanha.channel_session_id,
+    provider: provedor,
+    agora,
+  });
+  if (folga.liberaEm) {
+    await admin
+      .from("campaign_recipients")
+      .update({ next_attempt_at: folga.liberaEm.toISOString() })
+      .eq("id", alvo.id)
+      .eq("status", "pending");
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_da_conta" };
   }
 
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
@@ -473,7 +496,13 @@ async function rodarUmaCampanha(
   // encontra a linha. É também a chave de idempotência do `sendMessageHandler` —
   // uma repetição depois de queda relê a linha em vez de mandar de novo.
   const messageId = randomUUID();
-  const reserva = await reservarDestinatario(admin, alvo.id, agora);
+  const contexto: ContextoDaRecusa = {
+    campanhaId: campanha.id,
+    organizationId: campanha.organization_id,
+    contactId: alvo.contact_id,
+    tentativa: (alvo.attempt_count ?? 0) + 1,
+  };
+  const reserva = await reservarDestinatario(admin, alvo.id, agora, contexto.tentativa);
   if (!reserva.reservado) {
     return {
       enviadas: 0,
@@ -518,16 +547,14 @@ async function rodarUmaCampanha(
     if (exigeTemplate) {
       const nomeModelo = (campanha.meta_template_name ?? "").trim();
       if (nomeModelo === "") {
-        await admin
-          .from("campaign_recipients")
-          .update({
-            status: "failed",
-            last_error_code: "template_incompleto",
-            last_error_detail: "A campanha ainda não escolheu o modelo aprovado.",
-          })
-          .eq("id", alvo.id)
-          .eq("status", "sending");
-        return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "falhou:template_incompleto" };
+        const { detalhe } = await registrarFalhaDoEnvio(
+          admin,
+          alvo.id,
+          agora,
+          { error_code: "template_incompleto", error_message: null, message_id: null },
+          contexto,
+        );
+        return { enviadas: 0, pulados: 0, concluidas: 0, detalhe };
       }
       const interpolado = interpolarValoresDoTemplate(
         valoresDoTemplateComoTexto(campanha.meta_template_values),
@@ -600,8 +627,24 @@ async function rodarUmaCampanha(
         error_code: (mensagem as { error_code?: string | null }).error_code ?? null,
         error_message: (mensagem as { error_message?: string | null }).error_message ?? null,
         message_id: idDaMensagem,
-      });
+      }, contexto);
+      if (exigeTemplate && desfecho.detalhe.startsWith("falhou") && (await pausarSeRepetirAFalha(admin, campanha, agora))) {
+        return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "pausada:falhas_seguidas" };
+      }
       return { enviadas: 0, pulados: desfecho.pulados, concluidas: 0, detalhe: desfecho.detalhe };
+    }
+    if (status === "queued" && exigeTemplate) {
+      // Canal sem credencial: a mensagem fica na fila e nada a tira de lá. Voltar
+      // o contato para `pending` criaria uma mensagem presa por minuto.
+      await pausarPorFalha(admin, {
+        campanhaId: campanha.id,
+        organizationId: campanha.organization_id,
+        destinatarioId: alvo.id,
+        codigo: "canal_desconectado",
+        motivo: "O número oficial está sem acesso à Meta. Refaça a conexão e retome a campanha.",
+        agora,
+      });
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "pausada:canal_desconectado" };
     }
     if (status === "queued") {
       await admin
@@ -628,6 +671,9 @@ async function rodarUmaCampanha(
       })
       .eq("id", alvo.id)
       .eq("status", "sending");
+    if (exigeTemplate && (await aplicarRecusaQueChegouAntes(admin, campanha.organization_id, idDaMensagem))) {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "recusada:aviso_antes_do_registro" };
+    }
 
     return {
       enviadas: 1,
@@ -637,7 +683,9 @@ async function rodarUmaCampanha(
     };
   } catch (err) {
     logger.warn("[campanha] envio falhou", { campanha: campanha.id, destinatario: alvo.id });
-    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err) };
+    const detalhe = await registrarExcecaoDoEnvio(admin, alvo.id, err, contexto);
+    if (exigeTemplate) await pausarSeRepetirAFalha(admin, campanha, agora);
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe };
   }
 }
 
@@ -647,57 +695,78 @@ function volumeDiarioDoFiltro(filtro: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/** De quem é o destinatário, para a recusa que alcança a campanha ou o contato. */
+export interface ContextoDaRecusa {
+  campanhaId: string;
+  organizationId: string;
+  contactId: string;
+  /** Qual tentativa foi esta (1 = primeira). */
+  tentativa: number;
+}
+
 /**
- * Recusa do canal depois da reserva. 131049 adia só aquele contato; 130429 e
- * 80007 devolvem o destinatário à fila; o resto falha com motivo em português.
+ * Recusa do canal depois da reserva, conforme a classe:
+ *
+ *   - vale para a lista inteira (cartão, acesso, modelo): PAUSA a campanha;
+ *   - limite de marketing da pessoa (131049): espera 24 h, até o máximo de tentativas;
+ *   - ritmo ou instabilidade da plataforma: volta para a fila;
+ *   - o resto falha com motivo em português.
  */
 export async function registrarFalhaDoEnvio(
   admin: SupabaseClient,
   destinatarioId: string,
   agora: Date,
-  falha: { error_code: string | null; error_message: string | null; message_id: string },
+  falha: { error_code: string | null; error_message: string | null; message_id: string | null },
+  contexto?: ContextoDaRecusa,
 ): Promise<{ pulados: number; detalhe: string }> {
   const classe = classificarFalhaDeDisparo(falha.error_code, falha.error_message);
-  if (classe.classe === "limite_por_contato") {
-    await admin
+  const tentativa = contexto?.tentativa ?? 1;
+  const daMensagem = falha.message_id ? { message_id: falha.message_id } : {};
+  const erro = { last_error_code: classe.codigo, last_error_detail: classe.motivo };
+  const gravar = (mudanca: Record<string, unknown>) =>
+    admin
       .from("campaign_recipients")
-      .update({
-        status: "pending",
-        sending_at: null,
-        next_attempt_at: proximaMeiaNoiteDoLimite(agora).toISOString(),
-        last_error_code: classe.codigo,
-        last_error_detail: classe.motivo,
-        message_id: falha.message_id,
-      })
+      .update({ ...erro, ...daMensagem, ...mudanca })
       .eq("id", destinatarioId)
       .eq("status", "sending");
-    return { pulados: 0, detalhe: "adiado:131049" };
+  const voltarEm = (quando: Date) =>
+    gravar({ status: "pending", sending_at: null, next_attempt_at: quando.toISOString() });
+
+  if (classe.classe === "exige_pausa" && contexto) {
+    await pausarPorFalha(admin, {
+      campanhaId: contexto.campanhaId,
+      organizationId: contexto.organizationId,
+      destinatarioId,
+      codigo: classe.codigo,
+      motivo: classe.motivo,
+      agora,
+    });
+    return { pulados: 0, detalhe: `pausada:${classe.codigo}` };
+  }
+  if (classe.classe === "limite_por_contato") {
+    if (tentativa >= MAX_TENTATIVAS) {
+      await gravar({ status: "skipped", last_error_detail: MOTIVO_FORA_DA_CAMPANHA });
+      return { pulados: 1, detalhe: `pulado:${classe.codigo}` };
+    }
+    await voltarEm(vinteEQuatroHorasDepois(agora));
+    return { pulados: 0, detalhe: `adiado:${classe.codigo}` };
   }
   if (classe.classe === "ritmo_da_plataforma") {
-    await admin
-      .from("campaign_recipients")
-      .update({
-        status: "pending",
-        sending_at: null,
-        next_attempt_at: new Date(agora.getTime() + 60_000).toISOString(),
-        last_error_code: classe.codigo,
-        last_error_detail: classe.motivo,
-        message_id: falha.message_id,
-      })
-      .eq("id", destinatarioId)
-      .eq("status", "sending");
+    await voltarEm(new Date(agora.getTime() + 60_000));
     return { pulados: 0, detalhe: `ritmo:${classe.codigo}` };
   }
-  await admin
-    .from("campaign_recipients")
-    .update({
-      status: "failed",
-      last_error_code: classe.codigo,
-      last_error_detail: classe.motivo,
-      message_id: falha.message_id,
-    })
-    .eq("id", destinatarioId)
-    .eq("status", "sending");
+  if (classe.classe === "repetivel" && tentativa < MAX_TENTATIVAS) {
+    await voltarEm(new Date(agora.getTime() + tentativa * 5 * 60_000));
+    return { pulados: 0, detalhe: `repetir:${classe.codigo}` };
+  }
+  if (classe.codigo === CODIGO_RECUSA_DE_MARKETING && contexto) {
+    await registrarRecusaDeMarketing(admin, {
+      organizationId: contexto.organizationId,
+      contactId: contexto.contactId,
+      agora,
+    });
+  }
+  await gravar({ status: "failed" });
   return { pulados: 0, detalhe: `falhou:${classe.codigo}` };
 }
 
@@ -715,6 +784,7 @@ export async function registrarExcecaoDoEnvio(
   admin: SupabaseClient,
   destinatarioId: string,
   err: unknown,
+  contexto?: ContextoDaRecusa,
 ): Promise<string> {
   if (err instanceof OrgNaoOperanteError) {
     await admin
@@ -726,30 +796,22 @@ export async function registrarExcecaoDoEnvio(
   }
   const motivoErro = err instanceof Error ? err.message : String(err);
   const classe = classificarFalhaDeDisparo(motivoErro, motivoErro);
-  if (classe.classe === "limite_por_contato" || classe.classe === "ritmo_da_plataforma") {
-    const agora = new Date();
-    await admin
-      .from("campaign_recipients")
-      .update({
-        status: "pending",
-        sending_at: null,
-        next_attempt_at:
-          classe.classe === "limite_por_contato"
-            ? proximaMeiaNoiteDoLimite(agora).toISOString()
-            : new Date(agora.getTime() + 60_000).toISOString(),
-        last_error_code: classe.codigo,
-        last_error_detail: classe.motivo,
-      })
-      .eq("id", destinatarioId)
-      .eq("status", "sending");
-    return classe.classe === "limite_por_contato" ? "adiado:131049" : `ritmo:${classe.codigo}`;
+  if (classe.classe !== "transitoria") {
+    const { detalhe } = await registrarFalhaDoEnvio(
+      admin,
+      destinatarioId,
+      new Date(),
+      { error_code: motivoErro, error_message: motivoErro, message_id: null },
+      contexto,
+    );
+    return detalhe;
   }
   await admin
     .from("campaign_recipients")
     .update({
       status: "failed",
-      last_error_code: classe.classe === "permanente" ? classe.codigo : "send_exception",
-      last_error_detail: (classe.classe === "permanente" ? classe.motivo : motivoErro).slice(0, 300),
+      last_error_code: "send_exception",
+      last_error_detail: motivoErro.slice(0, 300),
     })
     .eq("id", destinatarioId)
     .eq("status", "sending");
@@ -773,6 +835,7 @@ export async function reservarDestinatario(
   admin: SupabaseClient,
   destinatarioId: string,
   agora: Date,
+  tentativa = 1,
 ): Promise<{ reservado: boolean; erro?: string }> {
   const { data, error } = await admin
     .from("campaign_recipients")
@@ -780,7 +843,7 @@ export async function reservarDestinatario(
       status: "sending",
       sending_at: agora.toISOString(),
       last_attempt_at: agora.toISOString(),
-      attempt_count: 1,
+      attempt_count: tentativa,
     })
     .eq("id", destinatarioId)
     .eq("status", "pending")
@@ -853,9 +916,11 @@ export async function estadoDeEnvio(
   // O dia do teto diário é o dia DO CLIENTE, como o resto do ritmo. Ver a nota
   // no chamador: `setUTCHours` fazia o dia virar 21h em `America/Sao_Paulo`.
   const inicioDoDia = dayStartInTz(agora, fuso);
-  const { data } = await admin
+  // `count` e não o tamanho da lista: a API devolve no máximo 1.000 linhas, e um
+  // teto acima disso nunca seria alcançado.
+  const { data, count } = await admin
     .from("campaign_recipients")
-    .select("sent_at")
+    .select("sent_at", { count: "exact" })
     .eq("campaign_id", campanhaId)
     .not("sent_at", "is", null)
     .gte("sent_at", inicioDoDia.toISOString())
@@ -865,7 +930,7 @@ export async function estadoDeEnvio(
   const umaHoraAtras = agora.getTime() - 3_600_000;
   return {
     ultimoEnvio: enviados[0] ?? null,
-    enviadasHoje: enviados.length,
+    enviadasHoje: count ?? enviados.length,
     enviadasNaUltimaHora: enviados.filter((d) => d.getTime() >= umaHoraAtras).length,
   };
 }

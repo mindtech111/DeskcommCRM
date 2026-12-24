@@ -17,6 +17,7 @@ import { carregarCampanha } from "@/lib/campanhas/acoes";
 import { valoresDoTemplateComoTexto } from "@/lib/campanhas/disparo-oficial";
 import { ehEditavel, ehTerminal } from "@/lib/campanhas/maquina-de-estados";
 import { gravarPool, lerPoolExtra } from "@/lib/campanhas/pool-de-numeros";
+import { categoriasDosModelos } from "@/lib/campanhas/categoria-do-modelo";
 import { editarCampanhaSchema } from "@/lib/campanhas/schemas";
 import { textoDoModelo } from "@/lib/campanhas/texto-do-modelo";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -30,7 +31,7 @@ const COLUNAS =
   "id, name, description, status, channel_session_id, message_body, base_legal, lia_ref, " +
   "audience_filter, audience_version, content_version, snapshot_total, snapshot_eligible, " +
   "snapshot_excluded, scheduled_at, prepared_at, started_at, paused_at, completed_at, " +
-  "cancelled_at, failure_code, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
+  "cancelled_at, failure_code, failure_detail, intervalo_segundos, janela_inicio_hora, janela_fim_hora, " +
   "teto_diario, teto_horario, pipeline_id, stage_id, agent_id, " +
   "reply_assignment_mode, reply_assignee_user_id, reply_assignee_user_ids, created_at, created_by, " +
   "meta_template_name, meta_template_language, meta_template_values, daily_limit";
@@ -63,7 +64,7 @@ export async function GET(
     meta_template_language: string | null;
     meta_template_values: unknown;
   };
-  const [extras, texto] = await Promise.all([
+  const [extras, texto, categorias] = await Promise.all([
     lerPoolExtra(createAdminClient(), authz.org.orgId, id),
     // Com as variáveis ainda visíveis ({{nome}}): é a campanha, não uma pessoa.
     textoDoModelo(supabase, {
@@ -73,8 +74,17 @@ export async function GET(
       idioma: c.meta_template_language,
       valores: valoresDoTemplateComoTexto(c.meta_template_values),
     }),
+    categoriasDosModelos(supabase, authz.org.orgId, [c.meta_template_name]),
   ]);
-  return ok({ ...(data as object), channel_session_ids: extras, texto_do_modelo: texto }, { requestId });
+  return ok(
+    {
+      ...(data as object),
+      channel_session_ids: extras,
+      texto_do_modelo: texto,
+      categoria_do_modelo: categorias.get(c.meta_template_name ?? "") ?? null,
+    },
+    { requestId },
+  );
 }
 
 export async function PATCH(

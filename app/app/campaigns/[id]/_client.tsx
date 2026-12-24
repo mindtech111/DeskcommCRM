@@ -111,12 +111,16 @@ export function DetalheDaCampanha({ id }: { id: string }) {
         <p className="text-sm text-muted-foreground">
           {t("Custo estimado na Meta")}:{" "}
           <strong>
-            {custoEstimadoDaCampanha(m?.contagem.entregues ?? 0).toLocaleString("pt-BR", {
+            {custoEstimadoDaCampanha(m?.contagem.entregues ?? 0, c.categoria_do_modelo).toLocaleString("pt-BR", {
               style: "currency",
               currency: "BRL",
             })}
           </strong>{" "}
-          ({t("entregues × R$ 0,3217, tabela de marketing da Meta para o Brasil")})
+          (
+          {c.categoria_do_modelo === "UTILITY" || c.categoria_do_modelo === "AUTHENTICATION"
+            ? t("entregues × R$ 0,035, tabela de utilidade da Meta para o Brasil")
+            : t("entregues × R$ 0,3217, tabela de marketing da Meta para o Brasil")}
+          )
         </p>
       ) : null}
 
@@ -268,7 +272,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           </div>
           {c.failure_code && (
             <p className="mt-1 text-sm text-warning-fg">
-              {t("Último problema")}: {c.failure_code}
+              {c.status === "paused" && c.failure_detail ? t("A campanha parou sozinha") : t("Último problema")}
+              {": "}
+              {c.failure_detail ? t(c.failure_detail) : c.failure_code}
+              {c.status === "paused" && c.failure_detail
+                ? ` ${t("Quem ainda está na fila continua. Resolva e clique em Retomar.")}`
+                : null}
             </p>
           )}
         </div>

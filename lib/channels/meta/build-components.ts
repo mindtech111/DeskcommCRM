@@ -64,6 +64,11 @@ export function missingSlots(
   return contract.slots.filter((s) => !(values[slotKey(s.address, s.key)] ?? "").trim());
 }
 
+/** A Meta recusa parâmetro com quebra de linha, tabulação ou mais de 4 espaços seguidos. */
+function textoDeParametro(valor: string): string {
+  return valor.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+}
+
 function parameterFor(slot: ParamSlot, value: string, named: boolean): MetaSendParameter {
   const expects: SlotExpects = slot.expects;
   switch (expects) {
@@ -71,8 +76,8 @@ function parameterFor(slot: ParamSlot, value: string, named: boolean): MetaSendP
     case "url_suffix":
       // `parameter_name` só vale para texto: mídia e cupom não o aceitam.
       return named && expects === "text"
-        ? { type: "text", parameter_name: slot.key, text: value }
-        : { type: "text", text: value };
+        ? { type: "text", parameter_name: slot.key, text: textoDeParametro(value) }
+        : { type: "text", text: textoDeParametro(value) };
     case "image":
       return { type: "image", image: { link: value } };
     case "video":

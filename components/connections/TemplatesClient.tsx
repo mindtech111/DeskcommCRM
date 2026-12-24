@@ -15,12 +15,10 @@ import {
   type TemplateSlotView,
   type TemplateView,
 } from "@/hooks/channels/useTemplates";
-import {
-  IDIOMAS_DA_DEFINICAO,
-  lerConteudo,
-  montarComponents,
-} from "@/lib/channels/template-conteudo";
+import { cabeNoFormulario, estadoEditavel } from "@/lib/channels/regras-do-modelo";
 import { useT } from "@/hooks/i18n/useT";
+
+import { FormularioModeloOficial, type ModeloPronto } from "./FormularioModeloOficial";
 
 /** Só APPROVED pode ser disparado — o resto é informação, não opção. */
 function statusTone(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -152,11 +150,8 @@ export function TemplatesClient() {
   const sync = useSyncTemplates();
   const gerir = useGerirTemplateOficial();
   const [criando, setCriando] = useState(false);
-  const [editando, setEditando] = useState<{ name: string; language: string } | null>(null);
-  const [nome, setNome] = useState("");
-  const [idioma, setIdioma] = useState("pt_BR");
-  const [categoria, setCategoria] = useState("UTILITY");
-  const [corpo, setCorpo] = useState("");
+  const [editando, setEditando] = useState<TemplateView | null>(null);
+  const salvarValores = useSaveTemplateValues();
 
   const waba = data?.data.waba ?? null;
   const templates = data?.data.templates ?? null;
@@ -164,40 +159,34 @@ export function TemplatesClient() {
   function limparFormulario() {
     setCriando(false);
     setEditando(null);
-    setNome("");
-    setIdioma("pt_BR");
-    setCategoria("UTILITY");
-    setCorpo("");
   }
 
-  async function salvarModelo() {
-    const components = montarComponents({
-      body: corpo,
-      exemplos: [],
-    });
+  async function salvarModelo(m: ModeloPronto) {
     if (editando) {
-      await gerir.mutateAsync({
-        acao: "editar",
-        name: editando.name,
-        language: editando.language,
-        components,
-      });
-      toast.success(t("Modelo atualizado e enviado para revisão."));
+      await gerir.mutateAsync({ acao: "editar", name: m.name, language: m.language, components: m.components });
     } else {
       await gerir.mutateAsync({
         acao: "criar",
-        name: nome.trim(),
-        language: idioma,
-        category: categoria,
-        components,
+        name: m.name,
+        language: m.language,
+        category: m.category,
+        components: m.components,
       });
-      toast.success(t("Modelo criado e enviado para revisão."));
     }
+    // O modelo já foi: o formulário fecha mesmo que o link da imagem não grave.
+    toast.success(
+      editando ? t("Modelo atualizado e enviado para revisão.") : t("Modelo criado e enviado para revisão."),
+    );
     limparFormulario();
+    if (m.imagemUrl) {
+      await salvarValores.mutateAsync({ name: m.name, language: m.language, values: { "header:1": m.imagemUrl } });
+    }
   }
 
   async function apagarModelo(tpl: TemplateView) {
-    if (!window.confirm(t("Apagar este modelo da conta oficial?"))) return;
+    if (!window.confirm(
+        t("Apagar este modelo da conta oficial? O nome de um modelo aprovado fica bloqueado por 30 dias."),
+      )) return;
     try {
       await gerir.mutateAsync({
         acao: "apagar",
@@ -210,7 +199,9 @@ export function TemplatesClient() {
       const codigo =
         e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
       if (codigo !== "template_in_use") return;
-      if (!window.confirm(t("Este modelo está em uso. Apagar assim mesmo?"))) return;
+      const usos = (e as { details?: { usos?: unknown } }).details?.usos;
+      const onde = Array.isArray(usos) && usos.length > 0 ? `\n\n${usos.join("\n")}` : "";
+      if (!window.confirm(`${t("Este modelo está em uso. Apagar assim mesmo?")}${onde}`)) return;
       await gerir.mutateAsync({
         acao: "apagar",
         name: tpl.name,
@@ -272,59 +263,12 @@ export function TemplatesClient() {
       </div>
 
       {criando ? (
-        <Card className="flex flex-col gap-3 p-4" data-testid="form-modelo-oficial">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
-              placeholder="nome_do_modelo"
-              aria-label={t("Nome do modelo")}
-              disabled={!!editando}
-            />
-            <select
-              value={idioma}
-              onChange={(e) => setIdioma(e.target.value)}
-              aria-label={t("Idioma")}
-              disabled={!!editando}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            >
-              {IDIOMAS_DA_DEFINICAO.map((i) => (
-                <option key={i.codigo} value={i.codigo}>
-                  {t(i.rotulo)} ({i.codigo})
-                </option>
-              ))}
-            </select>
-            <select
-              value={categoria}
-              onChange={(e) => setCategoria(e.target.value)}
-              aria-label={t("Categoria")}
-              disabled={!!editando}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="UTILITY">
-                {t("Utilidade — aviso de pedido, agendamento, cobrança")}
-              </option>
-              <option value="MARKETING">
-                {t("Marketing — promoção, novidade, reengajamento")}
-              </option>
-              <option value="AUTHENTICATION">{t("Autenticação — código de verificação")}</option>
-            </select>
-          </div>
-          <textarea
-            value={corpo}
-            onChange={(e) => setCorpo(e.target.value)}
-            aria-label={t("Corpo do modelo")}
-            rows={4}
-            className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-          />
-          <Button
-            type="button"
-            onClick={salvarModelo}
-            disabled={gerir.isPending || corpo.trim() === "" || (!editando && nome.trim() === "")}
-          >
-            {editando ? t("Salvar edição") : t("Enviar para revisão")}
-          </Button>
-        </Card>
+        <FormularioModeloOficial
+          key={editando ? `${editando.name}:${editando.language}` : "novo"}
+          modelo={editando ?? undefined}
+          salvando={gerir.isPending}
+          onSalvar={(m) => void salvarModelo(m).catch(() => undefined)}
+        />
       ) : null}
 
       {templates.length === 0 ? (
@@ -356,21 +300,25 @@ export function TemplatesClient() {
                     ? t("sem parâmetros")
                     : `${tpl.slots.length} ${t("parâmetro(s)")}`}
                 </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditando({ name: tpl.name, language: tpl.language });
-                    setNome(tpl.name);
-                    setIdioma(tpl.language);
-                    setCategoria(tpl.category ?? "UTILITY");
-                    setCorpo(lerConteudo(tpl.components ?? []).body ?? "");
-                    setCriando(true);
-                  }}
-                >
-                  {t("Editar")}
-                </Button>
+                {estadoEditavel(tpl.status) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!cabeNoFormulario(tpl.components ?? [], tpl.parameterFormat)}
+                    title={
+                      cabeNoFormulario(tpl.components ?? [], tpl.parameterFormat)
+                        ? undefined
+                        : t("Este modelo tem partes que só o Gerenciador do WhatsApp edita.")
+                    }
+                    onClick={() => {
+                      setEditando(tpl);
+                      setCriando(true);
+                    }}
+                  >
+                    {t("Editar")}
+                  </Button>
+                ) : null}
                 <Button type="button" variant="outline" size="sm" onClick={() => apagarModelo(tpl)}>
                   {t("Apagar")}
                 </Button>

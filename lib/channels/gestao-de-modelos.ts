@@ -59,8 +59,8 @@ export async function usosDoModelo(
   admin: SupabaseClient,
   orgId: string,
   alvo: { name: string; ids: string[] },
-): Promise<{ tipo: "fluxo" | "agente"; nome: string }[]> {
-  const usos: { tipo: "fluxo" | "agente"; nome: string }[] = [];
+): Promise<{ tipo: "fluxo" | "agente" | "campanha"; nome: string }[]> {
+  const usos: { tipo: "fluxo" | "agente" | "campanha"; nome: string }[] = [];
 
   if (alvo.ids.length > 0) {
     const { data: ponteiros, error } = await admin
@@ -123,12 +123,21 @@ export async function usosDoModelo(
         usos.push({ tipo: "agente", nome: a.name });
     }
   }
+
+  const { data: campanhas, error: ec } = await admin
+    .from("campaigns")
+    .select("name")
+    .eq("organization_id", orgId)
+    .eq("meta_template_name", alvo.name)
+    .in("status", ["draft", "preparing", "ready", "scheduled", "running", "paused"]);
+  if (ec) throw new Error(`usos_campanhas: ${ec.message}`);
+  for (const c of (campanhas ?? []) as { name: string }[]) usos.push({ tipo: "campanha", nome: c.name });
   return usos;
 }
 
 export type ResultadoDaGestao =
   | { ok: true; acao: "editar" | "apagar" }
-  | { ok: false; codigo: "em_uso"; usos: { tipo: "fluxo" | "agente"; nome: string }[] };
+  | { ok: false; codigo: "em_uso"; usos: { tipo: "fluxo" | "agente" | "campanha"; nome: string }[] };
 
 /**
  * Executa a edição ou o apagamento. Erro da plataforma SOBE com o texto dela —

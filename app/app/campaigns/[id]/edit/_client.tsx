@@ -470,10 +470,11 @@ export function EditarCampanha({ id }: { id: string }) {
             nome={modeloNome}
             idioma={modeloIdioma}
             valores={modeloValores}
-            onNome={(nomeDoModelo, idioma, corpo) => {
+            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
               setModeloNome(nomeDoModelo);
               setModeloIdioma(idioma || "pt_BR");
               setTexto(corpo);
+              setModeloValores(salvos);
             }}
             onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
           />

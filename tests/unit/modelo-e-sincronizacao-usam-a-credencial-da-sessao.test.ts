@@ -330,4 +330,35 @@ describe("a rota de sincronizar modelos", () => {
     });
     expect(syncTemplates).not.toHaveBeenCalled();
   });
+
+  it("a recusa da Meta chega com o motivo, e não como `internal_error`", async () => {
+    sessoes = { [ORG_A]: { phoneNumberId: "111", cifrado: "\\xcifra-a", token: "tok-da-tela" } };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { error_user_msg: "Nome inválido." } }),
+      }),
+    );
+
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/v1/channels/templates", {
+        method: "POST",
+        body: JSON.stringify({
+          acao: "criar",
+          name: "x",
+          language: "pt_BR",
+          components: [{ type: "BODY", text: "a" }],
+        }),
+      }),
+    );
+
+    // `internal_error` faria a tela trocar o motivo por "Erro interno".
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      error: { code: "channel_template_failed", message: "A Meta respondeu: Nome inválido." },
+    });
+    expect(syncTemplates).not.toHaveBeenCalled();
+  });
 });

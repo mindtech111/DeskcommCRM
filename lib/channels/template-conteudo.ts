@@ -158,9 +158,15 @@ export function montarComponents(input: {
   body: string;
   footer?: string | null;
   exemplos: string[];
-  cabecalho?: { texto?: string | null; midiaUrl?: string | null } | null;
+  cabecalho?: { texto?: string | null; midiaUrl?: string | null; exemplo?: string | null } | null;
   botoes?: BotaoDaDefinicao[];
+  /**
+   * `true` = monta exatamente o que foi digitado, com amostra vazia e botão
+   * incompleto, para `problemasDoModelo` apontar. O padrão preenche e descarta.
+   */
+  semCompletar?: boolean;
 }): unknown[] {
+  const lacuna = input.semCompletar ? "" : "exemplo";
   const n = contarVariaveis(input.body);
   const components: unknown[] = [];
 
@@ -181,7 +187,9 @@ export function montarComponents(input: {
     const nCab = contarVariaveis(tituloTexto);
     // O cabeçalho tem exemplo PRÓPRIO (`header_text`), separado do corpo. Usar
     // o do corpo aqui manda a amostra errada e a revisão recusa.
-    if (nCab > 0) cab.example = { header_text: Array.from({ length: nCab }, () => "exemplo") };
+    if (nCab > 0) {
+      cab.example = { header_text: Array.from({ length: nCab }, () => input.cabecalho?.exemplo?.trim() || lacuna) };
+    }
     components.push(cab);
   }
 
@@ -190,7 +198,7 @@ export function montarComponents(input: {
     // Preenche o que faltar com um marcador: o exemplo VAZIO é recusado pela
     // revisão, e um campo em branco esquecido no formulário não pode virar uma
     // recusa que só aparece horas depois.
-    const amostras = Array.from({ length: n }, (_, i) => input.exemplos[i]?.trim() || "exemplo");
+    const amostras = Array.from({ length: n }, (_, i) => input.exemplos[i]?.trim() || lacuna);
     corpo.example = { body_text: [amostras] };
   }
   components.push(corpo);
@@ -201,7 +209,7 @@ export function montarComponents(input: {
   // Botões por último, e todos num ÚNICO componente: o contrato pede
   // `{type:"BUTTONS", buttons:[…]}`, não um componente por botão.
   const botoes = (input.botoes ?? [])
-    .filter((b) => b.texto.trim())
+    .filter((b) => input.semCompletar || b.texto.trim())
     .slice(0, LIMITE_BOTOES)
     .map((b) => {
       const base: Bruto = { type: b.tipo.toUpperCase(), text: b.texto.trim() };
@@ -211,7 +219,11 @@ export function montarComponents(input: {
     })
     // URL sem endereço e telefone sem número são recusados pela revisão. Barrar
     // aqui evita mandar para revisão algo que já se sabe que volta.
-    .filter((b) => (b.type !== "URL" || b.url) && (b.type !== "PHONE_NUMBER" || b.phone_number));
+    .filter(
+      (b) =>
+        input.semCompletar ||
+        ((b.type !== "URL" || b.url) && (b.type !== "PHONE_NUMBER" || b.phone_number)),
+    );
 
   if (botoes.length > 0) components.push({ type: "BUTTONS", buttons: botoes });
 
@@ -247,4 +259,20 @@ export function paraFormulario(c: ConteudoDaDefinicao): {
         ...(b.telefone ? { telefone: b.telefone } : {}),
       })),
   };
+}
+
+/**
+ * O nome técnico que a Meta aceita: minúsculas, números e sublinhado, até 512.
+ *
+ * Quem cria o modelo escreve um título ("Modelo teste - Equipe"); mandado cru,
+ * ele era recusado. A tela converte e mostra o resultado antes do envio.
+ */
+export function nomeTecnicoDoModelo(titulo: string): string {
+  return titulo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .slice(0, 512)
+    .replace(/^_+|_+$/g, "");
 }
