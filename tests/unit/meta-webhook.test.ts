@@ -272,12 +272,12 @@ describe("parseMetaWebhook", () => {
 });
 
 describe("avisos da Meta que mudam campanha e modelo", () => {
-  it("reativado, em risco e desarquivado continuam aprovados; bloqueio de edição não muda nada", async () => {
+  it("reativado e em risco continuam aprovados; desarquivado e bloqueio de edição não mudam nada", async () => {
     const { estadoDoModelo } = await import("@/lib/channels/meta/webhook");
     expect(["REINSTATED", "FLAGGED", "UNARCHIVED", "PAUSED", "LOCKED"].map(estadoDoModelo)).toEqual([
       "APPROVED",
       "APPROVED",
-      "APPROVED",
+      null,
       "PAUSED",
       null,
     ]);

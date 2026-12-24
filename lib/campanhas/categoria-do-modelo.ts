@@ -12,7 +12,9 @@ export async function categoriasDosModelos(
     .from("meta_templates")
     .select("name, category")
     .eq("organization_id", organizationId)
-    .in("name", procurados);
+    .in("name", procurados)
+    // Nome repetido em duas contas: vale o sincronizado por último (o Map guarda o fim).
+    .order("synced_at", { ascending: true, nullsFirst: true });
   return new Map(
     ((data ?? []) as Array<{ name: string; category: string | null }>)
       .filter((l) => l.category)

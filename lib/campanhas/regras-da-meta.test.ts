@@ -27,6 +27,9 @@ function banco(tabelas: Record<string, Linha[]>) {
       update: (p: Linha) => ((patch = p), q),
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
+      not: () => q,
+      order: () => q,
+      limit: () => q,
       maybeSingle: async () => ({ data: resolver().data[0] ?? null, error: null }),
       then: (ok: (v: unknown) => unknown) => Promise.resolve(resolver()).then(ok),
     };
@@ -137,6 +140,41 @@ describe("recusa que chega depois, pelo aviso da Meta", () => {
     await avisar("131042");
     expect([campanha.status, alvo.status]).toEqual(["completed", "failed"]);
     expect(alvo.last_error_detail).toMatch(/pagamento/);
+  });
+
+  it("131049 volta para a fila com mais de 24 horas, e na terceira vez fica de fora", async () => {
+    Object.assign(alvo, { status: "failed", sent_at: AGORA.toISOString(), attempt_count: 1 });
+    await avisar("131049");
+    expect(alvo).toMatchObject({ status: "pending", sent_at: null, message_id: null });
+    expect(Date.parse(alvo.next_attempt_at as string) - Date.now()).toBeGreaterThan(86_000_000);
+    Object.assign(alvo, { status: "failed", message_id: "m1", attempt_count: 3 });
+    await avisar("131049");
+    expect(alvo.status).toBe("skipped");
+    expect(alvo.last_error_detail).toMatch(/fora desta campanha/);
+  });
+
+  it("instabilidade volta para a fila; com a campanha encerrada, não", async () => {
+    Object.assign(alvo, { status: "failed", attempt_count: 1 });
+    await avisar("131000");
+    expect(alvo.status).toBe("pending");
+    Object.assign(alvo, { status: "failed", message_id: "m1" });
+    campanha.status = "completed";
+    await avisar("131000");
+    expect(alvo.status).toBe("failed");
+  });
+
+  it("a quinta falha igual por aviso pausa a campanha", async () => {
+    const outras = Array.from({ length: 4 }, (_, i) => ({ ...alvo, id: `x${i}`, message_id: `n${i}`, status: "failed", last_error_code: "139999" }));
+    alvo.status = "failed";
+    db = banco({ campaigns: [campanha], campaign_recipients: [alvo, ...outras], contacts: [contato] });
+    await avisar("139999");
+    expect(campanha.status).toBe("paused");
+  });
+
+  it("mensagem entregue não é mexida por aviso atrasado", async () => {
+    Object.assign(alvo, { status: "read", attempt_count: 1 });
+    await avisar("131049");
+    expect(alvo.status).toBe("read");
   });
 
   it("o segundo aviso, com a campanha já pausada, também devolve o contato", async () => {

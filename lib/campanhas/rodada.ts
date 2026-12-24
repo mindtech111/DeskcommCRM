@@ -49,18 +49,17 @@ import { folgaDaContaOficial } from "@/lib/channels/limite-oficial";
 
 import {
   classificarFalhaDeDisparo,
-  deveParar,
-  FALHAS_SEGUIDAS_PARA_PAUSAR,
   FUSO_DO_LIMITE_DIARIO,
   idiomaDoTemplate,
   interpolarValoresDoTemplate,
   limiteDiarioEfetivo,
   MAX_TENTATIVAS,
+  MOTIVO_FORA_DA_CAMPANHA,
   proximaMeiaNoiteDoLimite,
   valoresDoTemplateComoTexto,
   vinteEQuatroHorasDepois,
 } from "./disparo-oficial";
-import { pausarPorFalha } from "./pausa-por-falha";
+import { pausarPorFalha, pausarSeRepetirAFalha } from "./pausa-por-falha";
 import { CODIGO_RECUSA_DE_MARKETING, registrarRecusaDeMarketing } from "./recusa-de-marketing";
 import { textoDoModelo } from "./texto-do-modelo";
 import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilidade";
@@ -680,7 +679,9 @@ async function rodarUmaCampanha(
     };
   } catch (err) {
     logger.warn("[campanha] envio falhou", { campanha: campanha.id, destinatario: alvo.id });
-    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: await registrarExcecaoDoEnvio(admin, alvo.id, err, contexto) };
+    const detalhe = await registrarExcecaoDoEnvio(admin, alvo.id, err, contexto);
+    if (exigeTemplate) await pausarSeRepetirAFalha(admin, campanha, agora);
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe };
   }
 }
 
@@ -740,7 +741,7 @@ export async function registrarFalhaDoEnvio(
   }
   if (classe.classe === "limite_por_contato") {
     if (tentativa >= MAX_TENTATIVAS) {
-      await gravar({ status: "skipped" });
+      await gravar({ status: "skipped", last_error_detail: MOTIVO_FORA_DA_CAMPANHA });
       return { pulados: 1, detalhe: `pulado:${classe.codigo}` };
     }
     await voltarEm(vinteEQuatroHorasDepois(agora));
@@ -763,39 +764,6 @@ export async function registrarFalhaDoEnvio(
   }
   await gravar({ status: "failed" });
   return { pulados: 0, detalhe: `falhou:${classe.codigo}` };
-}
-
-/**
- * Depois de uma falha: as últimas foram todas iguais? Então o problema é do
- * envio, mesmo que o código seja um que não conhecemos, e a campanha para.
- */
-async function pausarSeRepetirAFalha(
-  admin: SupabaseClient,
-  campanha: { id: string; organization_id: string },
-  agora: Date,
-): Promise<boolean> {
-  const { data } = await admin
-    .from("campaign_recipients")
-    .select("status, last_error_code, last_error_detail")
-    .eq("campaign_id", campanha.id)
-    .not("last_attempt_at", "is", null)
-    .order("last_attempt_at", { ascending: false })
-    .limit(FALHAS_SEGUIDAS_PARA_PAUSAR);
-  const ultimas = (data ?? []) as Array<{
-    status: string;
-    last_error_code: string | null;
-    last_error_detail: string | null;
-  }>;
-  if (!deveParar(ultimas.map((u) => ({ status: u.status, codigo: u.last_error_code })))) return false;
-  await pausarPorFalha(admin, {
-    campanhaId: campanha.id,
-    organizationId: campanha.organization_id,
-    destinatarioId: null,
-    codigo: ultimas[0]!.last_error_code ?? "falhas_seguidas",
-    motivo: ultimas[0]!.last_error_detail ?? "Os últimos envios falharam pelo mesmo motivo.",
-    agora,
-  });
-  return true;
 }
 
 /**

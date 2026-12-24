@@ -85,15 +85,16 @@ export function verificationChallenge(
  * o modelo pode sair.
  *
  * O aviso usa mais palavras que a lista de modelos: `REINSTATED` (voltou da
- * pausa), `FLAGGED` (qualidade em risco) e `UNARCHIVED` continuam enviáveis.
+ * pausa) e `FLAGGED` (qualidade em risco) continuam enviáveis.
  * Gravados crus, tiravam um modelo aprovado da campanha.
  */
 export function estadoDoModelo(evento: string): string | null {
   switch (evento.toUpperCase()) {
     case "REINSTATED":
     case "FLAGGED":
-    case "UNARCHIVED":
       return "APPROVED";
+    // Volta ao estado que tinha antes, que o aviso não diz: a sincronização traz.
+    case "UNARCHIVED":
     case "LOCKED":
     case "LIMIT_EXCEEDED":
     case "UNKNOWN":

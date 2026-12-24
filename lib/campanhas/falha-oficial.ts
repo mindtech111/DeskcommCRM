@@ -2,16 +2,28 @@
  * Recusa da plataforma depois do envio (webhook de status) no destinatário
  * da campanha.
  *
- * O trigger de ack já marca `failed`. Dois casos mudam de destino: o 131049
- * (teto de marketing por pessoa) tira só o contato, com motivo legível; e a
- * recusa que vale para todo mundo (cartão, acesso, modelo pausado) PAUSA a
- * campanha e devolve o contato à fila.
+ * É por aqui que chega a maioria das recusas: a Meta aceita o pedido e só depois
+ * avisa que não entregou. O gatilho do banco já marcou `failed`; esta função dá
+ * ao contato o mesmo destino que ele teria se a recusa viesse na hora:
+ *
+ *   - vale para a lista inteira (cartão, acesso, modelo): PAUSA a campanha;
+ *   - 131049, ritmo ou instabilidade: volta para a fila, até o máximo de tentativas;
+ *   - 131050: registra a recusa de marketing no contato;
+ *   - o resto fica como falha, com o motivo em português.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { classificarFalhaDeDisparo } from "./disparo-oficial";
-import { pausarPorFalha } from "./pausa-por-falha";
+import {
+  classificarFalhaDeDisparo,
+  MAX_TENTATIVAS,
+  MOTIVO_FORA_DA_CAMPANHA,
+  vinteEQuatroHorasDepois,
+} from "./disparo-oficial";
+import { pausarPorFalha, pausarSeRepetirAFalha } from "./pausa-por-falha";
 import { CODIGO_RECUSA_DE_MARKETING, registrarRecusaDeMarketing } from "./recusa-de-marketing";
+
+/** Quem ainda não teve a mensagem entregue. */
+const SEM_ENTREGA = ["queued", "sending", "sent", "failed"];
 
 export async function aplicarFalhaOficialNaCampanha(
   admin: SupabaseClient,
@@ -22,53 +34,89 @@ export async function aplicarFalhaOficialNaCampanha(
     errorMessage: string | null;
   },
 ): Promise<void> {
+  const { data } = await admin
+    .from("campaign_recipients")
+    .select("id, campaign_id, contact_id, attempt_count")
+    .eq("organization_id", entrada.organizationId)
+    .eq("message_id", entrada.messageId)
+    .maybeSingle();
+  const alvo = data as {
+    id: string;
+    campaign_id: string;
+    contact_id: string;
+    attempt_count: number | null;
+  } | null;
+  // Mensagem que não é de campanha.
+  if (!alvo) return;
+
   const falha = classificarFalhaDeDisparo(entrada.errorCode, entrada.errorMessage);
-  if (falha.classe !== "limite_por_contato") {
-    if (falha.classe === "exige_pausa" || falha.codigo === CODIGO_RECUSA_DE_MARKETING) {
-      const { data: alvo } = await admin
-        .from("campaign_recipients")
-        .select("id, campaign_id, contact_id")
-        .eq("organization_id", entrada.organizationId)
-        .eq("message_id", entrada.messageId)
-        .maybeSingle();
-      const linha = alvo as { id: string; campaign_id: string; contact_id: string } | null;
-      if (!linha) return;
-      if (falha.classe === "exige_pausa") {
-        const { devolvido } = await pausarPorFalha(admin, {
-          campanhaId: linha.campaign_id,
-          organizationId: entrada.organizationId,
-          destinatarioId: linha.id,
-          codigo: falha.codigo,
-          motivo: falha.motivo,
-          agora: new Date(),
-        });
-        if (devolvido) return;
-      } else {
-        await registrarRecusaDeMarketing(admin, {
-          organizationId: entrada.organizationId,
-          contactId: linha.contact_id,
-          agora: new Date(),
-        });
-      }
-    }
-    // O motivo em português por cima do título em inglês que o gatilho gravou.
-    await admin
+  const agora = new Date();
+  const erro = { last_error_code: falha.codigo, last_error_detail: falha.motivo };
+  const gravar = (mudanca: Record<string, unknown>) =>
+    admin
       .from("campaign_recipients")
-      .update({ last_error_code: falha.codigo, last_error_detail: falha.motivo })
+      .update({ ...erro, ...mudanca })
       .eq("organization_id", entrada.organizationId)
+      .eq("id", alvo.id)
       .eq("message_id", entrada.messageId)
-      .eq("status", "failed");
+      .in("status", SEM_ENTREGA);
+
+  if (falha.classe === "exige_pausa") {
+    const { devolvido } = await pausarPorFalha(admin, {
+      campanhaId: alvo.campaign_id,
+      organizationId: entrada.organizationId,
+      destinatarioId: alvo.id,
+      codigo: falha.codigo,
+      motivo: falha.motivo,
+      agora,
+    });
+    if (devolvido) return;
+  }
+
+  const tentativa = alvo.attempt_count ?? 1;
+  const espera =
+    falha.classe === "limite_por_contato"
+      ? vinteEQuatroHorasDepois(agora)
+      : falha.classe === "repetivel" || falha.classe === "ritmo_da_plataforma"
+        ? new Date(agora.getTime() + tentativa * 5 * 60_000)
+        : null;
+  if (espera && tentativa < MAX_TENTATIVAS && (await campanhaAberta(admin, entrada.organizationId, alvo.campaign_id))) {
+    await gravar({
+      status: "pending",
+      sending_at: null,
+      sent_at: null,
+      message_id: null,
+      next_attempt_at: espera.toISOString(),
+    });
+    return;
+  }
+  if (falha.classe === "limite_por_contato") {
+    await gravar({ status: "skipped", last_error_detail: MOTIVO_FORA_DA_CAMPANHA });
     return;
   }
 
-  await admin
-    .from("campaign_recipients")
-    .update({
-      status: "skipped",
-      last_error_code: falha.codigo,
-      last_error_detail: falha.motivo,
-    })
-    .eq("organization_id", entrada.organizationId)
-    .eq("message_id", entrada.messageId)
-    .in("status", ["queued", "sending", "sent", "failed"]);
+  if (falha.codigo === CODIGO_RECUSA_DE_MARKETING) {
+    await registrarRecusaDeMarketing(admin, {
+      organizationId: entrada.organizationId,
+      contactId: alvo.contact_id,
+      agora,
+    });
+  }
+  await gravar({ status: "failed" });
+  await pausarSeRepetirAFalha(
+    admin,
+    { id: alvo.campaign_id, organization_id: entrada.organizationId },
+    agora,
+  );
+}
+
+/** Só campanha em andamento ou pausada volta a enviar; encerrada não reabre. */
+async function campanhaAberta(admin: SupabaseClient, organizationId: string, id: string): Promise<boolean> {
+  const { data } = await admin
+    .from("campaigns")
+    .select("status")
+    .eq("organization_id", organizationId)
+    .eq("id", id)
+    .maybeSingle();
+  return ["running", "paused"].includes((data as { status?: string } | null)?.status ?? "");
 }

@@ -199,7 +199,9 @@ export function TemplatesClient() {
       const codigo =
         e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
       if (codigo !== "template_in_use") return;
-      if (!window.confirm(t("Este modelo está em uso. Apagar assim mesmo?"))) return;
+      const usos = (e as { details?: { usos?: unknown } }).details?.usos;
+      const onde = Array.isArray(usos) && usos.length > 0 ? `\n\n${usos.join("\n")}` : "";
+      if (!window.confirm(`${t("Este modelo está em uso. Apagar assim mesmo?")}${onde}`)) return;
       await gerir.mutateAsync({
         acao: "apagar",
         name: tpl.name,

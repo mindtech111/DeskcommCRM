@@ -188,6 +188,10 @@ const PERMANENTE = new Set([
   "130403", "130472", "131021", "131026", "131047", "131050", "131051",
 ]);
 
+/** O 131049 que se repetiu até o fim das tentativas, ou chegou com a campanha encerrada. */
+export const MOTIVO_FORA_DA_CAMPANHA =
+  "A plataforma limitou mensagens de marketing para este contato. Ele ficou fora desta campanha.";
+
 /** Quantas vezes uma falha `repetivel` volta para a fila antes de virar falha. */
 export const MAX_TENTATIVAS = 3;
 

@@ -11,6 +11,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 
+import { deveParar, FALHAS_SEGUIDAS_PARA_PAUSAR } from "./disparo-oficial";
+
 export async function pausarPorFalha(
   admin: SupabaseClient,
   entrada: {
@@ -78,4 +80,37 @@ export async function pausarPorFalha(
     .in("status", ["queued", "sending", "sent", "failed"])
     .select("id");
   return { devolvido: (devolvidos ?? []).length > 0 };
+}
+
+/**
+ * Depois de uma falha: as últimas foram todas iguais? Então o problema é do
+ * envio, mesmo que o código seja um que não conhecemos, e a campanha para.
+ */
+export async function pausarSeRepetirAFalha(
+  admin: SupabaseClient,
+  campanha: { id: string; organization_id: string },
+  agora: Date,
+): Promise<boolean> {
+  const { data } = await admin
+    .from("campaign_recipients")
+    .select("status, last_error_code, last_error_detail")
+    .eq("campaign_id", campanha.id)
+    .not("last_attempt_at", "is", null)
+    .order("last_attempt_at", { ascending: false })
+    .limit(FALHAS_SEGUIDAS_PARA_PAUSAR);
+  const ultimas = (data ?? []) as Array<{
+    status: string;
+    last_error_code: string | null;
+    last_error_detail: string | null;
+  }>;
+  if (!deveParar(ultimas.map((u) => ({ status: u.status, codigo: u.last_error_code })))) return false;
+  await pausarPorFalha(admin, {
+    campanhaId: campanha.id,
+    organizationId: campanha.organization_id,
+    destinatarioId: null,
+    codigo: ultimas[0]!.last_error_code ?? "falhas_seguidas",
+    motivo: ultimas[0]!.last_error_detail ?? "Os últimos envios falharam pelo mesmo motivo.",
+    agora,
+  });
+  return true;
 }
