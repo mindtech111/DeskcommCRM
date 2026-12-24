@@ -248,3 +248,19 @@ export function paraFormulario(c: ConteudoDaDefinicao): {
       })),
   };
 }
+
+/**
+ * O nome técnico que a Meta aceita: minúsculas, números e sublinhado, até 512.
+ *
+ * Quem cria o modelo escreve um título ("Modelo teste - Equipe"); mandado cru,
+ * ele era recusado. A tela converte e mostra o resultado antes do envio.
+ */
+export function nomeTecnicoDoModelo(titulo: string): string {
+  return titulo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .slice(0, 512)
+    .replace(/^_+|_+$/g, "");
+}

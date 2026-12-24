@@ -114,6 +114,14 @@ function textPreviews(components: unknown): Array<{ onde: string; text: string }
   return out;
 }
 
+/** O motivo que a Meta deu, sem o prefixo técnico (`meta_template_failed: 400 …`). */
+function motivoDaMeta(err: unknown): string {
+  const motivo = (err instanceof Error ? err.message : "")
+    .replace(/^meta_template_\w+:\s*(\d{3}\s*)?/, "")
+    .trim();
+  return motivo ? `A Meta respondeu: ${motivo}` : "A Meta recusou o pedido sem dizer o motivo.";
+}
+
 type OrgGate =
   | { autorizado: true; orgId: string; userId: string }
   | { autorizado: false; resposta: NextResponse };
@@ -304,7 +312,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         });
       }
     } catch (err) {
-      return fail("internal_error", err instanceof Error ? err.message : "template_failed", 502, {
+      return fail("channel_template_failed", motivoDaMeta(err), 502, {
         requestId,
       });
     }
@@ -338,7 +346,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (err) {
     // A falha da Graph API vira mensagem legível na tela, não 500 mudo — o
     // operador precisa saber se é token vencido, WABA errada ou rede.
-    return fail("internal_error", err instanceof Error ? err.message : "sync_failed", 502, {
+    return fail("channel_template_failed", motivoDaMeta(err), 502, {
       requestId,
     });
   }

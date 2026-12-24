@@ -16738,6 +16738,10 @@ export const DICIONARIO: Traducoes = {
   },
   "Corpo do modelo": { es: "Cuerpo de la plantilla" },
   "Salvar edição": { es: "Guardar edición" },
+  "Nome na Meta:": { es: "Nombre en Meta:" },
+  "A Meta recusou o pedido sem dizer o motivo.": {
+    es: "Meta rechazó la solicitud sin decir el motivo.",
+  },
   "Modelo criado e enviado para revisão.": { es: "Plantilla creada y enviada a revisión." },
   "Apagar este modelo da conta oficial?": { es: "¿Eliminar esta plantilla de la cuenta oficial?" },
   "Carregando modelos…": { es: "Cargando plantillas…" },

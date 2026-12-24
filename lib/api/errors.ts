@@ -13,6 +13,10 @@ export const ApiErrorCodes = {
   validation_failed: "validation_failed", // Zod retornou erros de schema (422 também aceita)
   invalid_cursor: "invalid_cursor",
 
+  // A plataforma do canal recusou criar, editar, apagar ou listar modelos. Código
+  // próprio para o motivo chegar à tela: `internal_error` troca o texto por genérico.
+  channel_template_failed: "channel_template_failed",
+
   // Configuração de agentes: validação/estado ou indisponibilidade do provedor.
   prospecting_agent_session_failed: "prospecting_agent_session_failed",
   prospecting_agent_prepare_failed: "prospecting_agent_prepare_failed",

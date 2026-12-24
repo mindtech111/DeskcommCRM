@@ -19,6 +19,7 @@ import {
   IDIOMAS_DA_DEFINICAO,
   lerConteudo,
   montarComponents,
+  nomeTecnicoDoModelo,
 } from "@/lib/channels/template-conteudo";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -170,6 +171,8 @@ export function TemplatesClient() {
     setCorpo("");
   }
 
+  const nomeTecnico = nomeTecnicoDoModelo(nome);
+
   async function salvarModelo() {
     const components = montarComponents({
       body: corpo,
@@ -186,7 +189,7 @@ export function TemplatesClient() {
     } else {
       await gerir.mutateAsync({
         acao: "criar",
-        name: nome.trim(),
+        name: nomeTecnico,
         language: idioma,
         category: categoria,
         components,
@@ -310,6 +313,11 @@ export function TemplatesClient() {
               <option value="AUTHENTICATION">{t("Autenticação — código de verificação")}</option>
             </select>
           </div>
+          {!editando && nomeTecnico !== "" && nomeTecnico !== nome ? (
+            <p className="text-xs text-muted-foreground" role="status">
+              {t("Nome na Meta:")} <span className="font-mono">{nomeTecnico}</span>
+            </p>
+          ) : null}
           <textarea
             value={corpo}
             onChange={(e) => setCorpo(e.target.value)}
@@ -320,7 +328,7 @@ export function TemplatesClient() {
           <Button
             type="button"
             onClick={salvarModelo}
-            disabled={gerir.isPending || corpo.trim() === "" || (!editando && nome.trim() === "")}
+            disabled={gerir.isPending || corpo.trim() === "" || (!editando && nomeTecnico === "")}
           >
             {editando ? t("Salvar edição") : t("Enviar para revisão")}
           </Button>

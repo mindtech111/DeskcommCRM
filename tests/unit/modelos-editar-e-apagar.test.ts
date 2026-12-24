@@ -20,7 +20,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as Canais from "@/lib/channels";
 import { executarGestao, usosDoModelo } from "@/lib/channels/gestao-de-modelos";
-import { lerConteudo, montarComponents, paraFormulario } from "@/lib/channels/template-conteudo";
+import {
+  lerConteudo,
+  montarComponents,
+  nomeTecnicoDoModelo,
+  paraFormulario,
+} from "@/lib/channels/template-conteudo";
 
 // ── Banco de mentira: responde por tabela, registra deletes ────────────────────
 function bancoFalso(tabelas: Record<string, unknown[]>) {
@@ -209,5 +214,16 @@ describe("rota de modelos — editar e apagar", () => {
     expect(r.status).toBe(200);
     expect(h.remove).toHaveBeenCalledTimes(1);
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "template.deleted" }));
+  });
+});
+
+describe("nome técnico do modelo", () => {
+  it.each([
+    ["Modelo teste - Equipe", "modelo_teste_equipe"],
+    ["Promoção de Verão!", "promocao_de_verao"],
+    ["teste_equipe", "teste_equipe"],
+    [" - ", ""],
+  ])("%j vira %j", (titulo, esperado) => {
+    expect(nomeTecnicoDoModelo(titulo)).toBe(esperado);
   });
 });
