@@ -16,12 +16,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AvisoCelularSemDdi } from "@/components/contacts/AvisoCelularSemDdi";
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { contactPatchSchemaDoPais, type ContactPatch } from "@/lib/schemas/contacts";
 import { useUpdateContact } from "@/hooks/contacts/useUpdateContact";
 import { CustomFieldsEditor, type CustomFieldDef } from "@/components/contacts/CustomFieldsEditor";
 import type { Contact } from "@/lib/types/contacts";
-import { phoneForDisplay } from "@/lib/channels/phone-variants";
+import { phoneForDisplay, sugestaoComDdiBR } from "@/lib/channels/phone-variants";
 
 interface FormShape {
   name?: string;
@@ -73,8 +74,16 @@ export function EditContactDialog({ contact, open, onOpenChange, customFieldDefs
     }
   }, [open, contact, form]);
 
+  const telefone = useWatch({ control: form.control, name: "phone_number" }) ?? "";
+  const [mantido, setMantido] = useState<string | null>(null);
+  const sugestao =
+    perfil.codigo === "BR" && telefone !== mantido ? sugestaoComDdiBR(telefone) : null;
+  // Número já gravado mostra o aviso, mas não impede de salvar o resto da ficha.
+  const telefoneMudou = telefone !== phoneForDisplay(contact.phone_number);
+
   async function onSubmit(values: FormShape) {
     setServerError(null);
+    if (sugestao && telefoneMudou) return;
     // A MESMA normalização da API (lib/contacts/tag-normalizada): o que a ficha
     // grava é o que o filtro `?tag=` casa (issue #1224).
     const tags = normalizarTags((values.tagsRaw ?? "").split(","));
@@ -128,6 +137,12 @@ export function EditContactDialog({ contact, open, onOpenChange, customFieldDefs
           <div className="space-y-2">
             <Label htmlFor="ec-phone">{t("Telefone (E.164)")}</Label>
             <Input id="ec-phone" {...form.register("phone_number")} />
+            <AvisoCelularSemDdi
+              sugestao={sugestao}
+              temMais={telefone.trim().startsWith("+")}
+              onUsar={(numero) => form.setValue("phone_number", numero, { shouldDirty: true })}
+              onManter={() => setMantido(telefone)}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="ec-birthdate">{t("Data de nascimento")}</Label>

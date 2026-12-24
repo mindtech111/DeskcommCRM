@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -16,6 +16,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AvisoCelularSemDdi } from "@/components/contacts/AvisoCelularSemDdi";
+import { sugestaoComDdiBR } from "@/lib/channels/phone-variants";
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
 import { contactCreateSchemaDoPais, type ContactCreate } from "@/lib/schemas/contacts";
 import type { Contact } from "@/lib/types/contacts";
@@ -58,8 +60,15 @@ export function NewContactDialog({ open, onOpenChange, nomeInicial, onCriado }: 
     defaultValues: { name: nomeInicial ?? "", email: "", phone_number: "", cpf: "", tagsRaw: "" },
   });
 
+  const telefone = useWatch({ control: form.control, name: "phone_number" }) ?? "";
+  const [mantido, setMantido] = useState<string | null>(null);
+  const sugestao =
+    perfil.codigo === "BR" && telefone !== mantido ? sugestaoComDdiBR(telefone) : null;
+
   async function onSubmit(values: FormShape) {
     setServerError(null);
+    // A pergunta já está na tela, logo abaixo do campo.
+    if (sugestao) return;
     // A MESMA normalização da API (lib/contacts/tag-normalizada): o que a ficha
     // grava é o que o filtro `?tag=` casa (issue #1224).
     const tags = normalizarTags((values.tagsRaw ?? "").split(","));
@@ -120,6 +129,12 @@ export function NewContactDialog({ open, onOpenChange, nomeInicial, onCriado }: 
               id="phone_number"
               placeholder={perfil.telefoneExemplo}
               {...form.register("phone_number")}
+            />
+            <AvisoCelularSemDdi
+              sugestao={sugestao}
+              temMais={telefone.trim().startsWith("+")}
+              onUsar={(numero) => form.setValue("phone_number", numero, { shouldDirty: true })}
+              onManter={() => setMantido(telefone)}
             />
           </div>
           <div className="space-y-2">
