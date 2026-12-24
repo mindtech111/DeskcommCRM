@@ -9069,6 +9069,10 @@ export const DICIONARIO: Traducoes = {
   "Editar contato": { es: "Editar contacto" },
   "Atualize os dados deste contato.": { es: "Actualiza los datos de este contacto." },
   "Telefone (E.164)": { es: "Teléfono (E.164)" },
+  "Parece um celular do Brasil sem o 55. Escolha antes de salvar.": {
+    es: "Parece un celular de Brasil sin el 55. Elige antes de guardar.",
+  },
+  "É de outro país": { es: "Es de otro país" },
   "Data de nascimento": { es: "Fecha de nacimiento" },
   "contato(s) importado(s)": { es: "contacto(s) importado(s)" },
   "linha(s) com problema": { es: "fila(s) con problema" },

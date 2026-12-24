@@ -445,13 +445,30 @@ export async function contatosJaEmCampanha(
   const ids = (campanhas ?? []).map((c) => (c as { id: string }).id);
   if (ids.length === 0) return new Set();
 
-  const { data, error: erroDest } = await admin
-    .from("campaign_recipients")
-    .select("contact_id")
-    .eq("organization_id", organizationId)
-    .in("campaign_id", ids);
-  if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
-  return new Set((data ?? []).map((r) => (r as { contact_id: string }).contact_id));
+  // Quem ficou FORA da lista não está comprometido: aquela campanha não vai falar
+  // com ele. Contá-lo fazia um rascunho esquecido barrar a pessoa em toda
+  // campanha nova. A leitura é por páginas porque o PostgREST corta em
+  // `max_rows`, e quem sobrasse do corte receberia de duas campanhas.
+  const comprometidos = new Set<string>();
+  let cursor: string | null = null;
+  for (;;) {
+    let consulta = admin
+      .from("campaign_recipients")
+      .select("id, contact_id")
+      .eq("organization_id", organizationId)
+      .in("campaign_id", ids)
+      .eq("eligibility_status", "eligible")
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (cursor) consulta = consulta.gt("id", cursor);
+    const { data, error: erroDest } = await consulta;
+    if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
+    const lidas = (data ?? []) as Array<{ id: string; contact_id: string }>;
+    if (lidas.length === 0) break;
+    cursor = lidas[lidas.length - 1]!.id;
+    for (const linha of lidas) comprometidos.add(linha.contact_id);
+  }
+  return comprometidos;
 }
 
 /**

@@ -76,6 +76,19 @@ export function canonicalPhoneBR(raw: string): string {
   return variants.reduce((a, b) => (digitsOf(a).length >= digitsOf(b).length ? a : b));
 }
 
+/** DDD + celular com o nono dígito, sem o 55 na frente. */
+const CELULAR_BR_SEM_DDI = /^[1-9][1-9]9\d{8}$/;
+
+/**
+ * O número com o 55, quando o digitado tem a forma de celular brasileiro sem
+ * ele. `null` = nada a sugerir. É SUGESTÃO: `+51 9…` (Peru) e `+34 9…` (Espanha)
+ * têm a mesma forma, então quem chama pergunta em vez de trocar.
+ */
+export function sugestaoComDdiBR(raw: string | null | undefined): string | null {
+  const d = digitsOf(raw ?? "");
+  return CELULAR_BR_SEM_DDI.test(d) ? `+55${d}` : null;
+}
+
 /** Exibição: mesma regra da gravação. Vazio continua vazio. */
 export function phoneForDisplay(raw: string | null | undefined): string {
   if (raw == null || !raw.trim()) return "";
