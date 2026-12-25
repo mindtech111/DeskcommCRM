@@ -14805,6 +14805,8 @@ export const DICIONARIO: Traducoes = {
   "Ainda não enviada": { es: "Aún no enviada" },
   "nenhum número oficial conectado": { es: "ningún número oficial conectado" },
   "Relatórios de Campanhas": { es: "Informes de Campañas" },
+  "Baixar guia de uso": { es: "Descargar guía de uso" },
+  "O guia não está disponível.": { es: "La guía no está disponible." },
   "Comparar": { es: "Comparar" },
   "Qualidade do nº": { es: "Calidad del n.º" },
   "Como a Meta classifica o número oficial hoje. Qualidade baixa reduz quanto dá para enviar por dia.": { es: "Cómo clasifica Meta el número oficial hoy. Una calidad baja reduce cuánto se puede enviar por día." },
