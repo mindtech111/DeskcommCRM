@@ -1,6 +1,6 @@
 ---
-impacto: comportamento_mudou
-secao: corrigido
+impacto: capacidade_nova
+secao: adicionado
 titulo: Campanhas no número oficial sem limite de aquecimento, com agendamento e prévia
 ---
 
