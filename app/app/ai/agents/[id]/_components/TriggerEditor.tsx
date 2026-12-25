@@ -14,6 +14,18 @@ import {
 } from "@/components/ui/select";
 import { useT } from "@/hooks/i18n/useT";
 import { FUSO_PADRAO } from "@/lib/tempo/fusos";
+import {
+  DIZ_QUE_E_VIRTUAL,
+  MAXIMO_DE_RESPOSTAS_PADRAO,
+  TETO_DE_RESPOSTAS,
+} from "@/lib/ai/agents/triagem-config";
+
+export interface AfterHoursValue {
+  enabled: boolean;
+  introduction: string;
+  instructions?: string;
+  max_replies?: number;
+}
 
 export interface BusinessHoursValue {
   timezone: string;
@@ -26,6 +38,8 @@ export interface BusinessHoursValue {
    * Ausente/vazio = sem aviso (comportamento de antes).
    */
   notice?: string | null;
+  /** Triagem fora do horário: só o agente em modo assistido obedece. */
+  after_hours?: AfterHoursValue | null;
 }
 
 export interface TriggerValue {
@@ -65,6 +79,7 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone 
   }
 
   const bh = value.filters.business_hours;
+  const ah = bh?.after_hours ?? null;
 
   function setBhEnabled(enabled: boolean) {
     patchFilters({
@@ -82,6 +97,18 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone 
   function patchBh(p: Partial<BusinessHoursValue>) {
     if (!bh) return;
     patchFilters({ business_hours: { ...bh, ...p } });
+  }
+
+  function patchAh(p: Partial<AfterHoursValue>) {
+    patchBh({
+      after_hours: {
+        enabled: false,
+        introduction: "",
+        max_replies: MAXIMO_DE_RESPOSTAS_PADRAO,
+        ...ah,
+        ...p,
+      },
+    });
   }
 
   function toggleWeekday(d: number) {
@@ -267,6 +294,80 @@ export function TriggerEditor({ value, onChange, disabled, organizationTimezone 
                   "Quando o cliente escrever fora do horário, esta mensagem é enviada na hora — uma vez por cliente por período fechado, e nunca para quem pediu para parar. Deixe em branco para não enviar.",
                 )}
               </p>
+            </div>
+            <div className="space-y-2 rounded-md border border-border/60 p-3">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="ah_enabled"
+                  checked={ah?.enabled ?? false}
+                  onCheckedChange={(enabled) => patchAh({ enabled })}
+                  disabled={disabled}
+                />
+                <Label htmlFor="ah_enabled">{t("Acolher com IA fora do horário")}</Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Vale para o agente em modo assistido. No horário ele só sugere respostas. Fora do horário, responde sozinho: entende o interesse, pergunta a preferência de horário e deixa a conversa como não lida para a equipe. Preço, cobrança, medicação e agendamento ficam para a equipe.",
+                )}
+              </p>
+              {ah?.enabled ? (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="ah_intro">{t("Apresentação na primeira resposta")}</Label>
+                    <Textarea
+                      id="ah_intro"
+                      rows={2}
+                      maxLength={600}
+                      value={ah.introduction}
+                      onChange={(e) => patchAh({ introduction: e.target.value })}
+                      disabled={disabled}
+                      placeholder={t(
+                        "Ex.: Olá! Sou a assistente virtual da clínica. Nossa equipe está fora do horário, mas já posso adiantar seu atendimento.",
+                      )}
+                    />
+                    {DIZ_QUE_E_VIRTUAL.test(ah.introduction) ? null : (
+                      <p role="alert" className="text-xs text-destructive">
+                        {t("Diga ao cliente que é um atendimento virtual ou automático.")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ah_instructions">
+                      {t("Orientações para fora do horário (opcional)")}
+                    </Label>
+                    <Textarea
+                      id="ah_instructions"
+                      rows={3}
+                      maxLength={4000}
+                      value={ah.instructions ?? ""}
+                      onChange={(e) => patchAh({ instructions: e.target.value })}
+                      disabled={disabled}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="ah_max">
+                      {t("Máximo de respostas por cliente a cada período fechado")}
+                    </Label>
+                    <Input
+                      id="ah_max"
+                      type="number"
+                      min={1}
+                      max={TETO_DE_RESPOSTAS}
+                      value={ah.max_replies ?? MAXIMO_DE_RESPOSTAS_PADRAO}
+                      onChange={(e) =>
+                        patchAh({
+                          max_replies: Math.min(
+                            TETO_DE_RESPOSTAS,
+                            Math.max(1, Math.trunc(Number(e.target.value)) || 1),
+                          ),
+                        })
+                      }
+                      disabled={disabled}
+                      className="w-24"
+                    />
+                  </div>
+                </>
+              ) : null}
             </div>
           </div>
         ) : null}
