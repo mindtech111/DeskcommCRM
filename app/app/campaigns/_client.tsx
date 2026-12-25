@@ -140,8 +140,21 @@ export function ListaDeCampanhas({ temGuia = false }: { temGuia?: boolean }) {
 
   return (
     <div className="space-y-4 p-6">
-      <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Relatórios de Campanhas")}</h1>
+      {/* `flex-wrap`: sem espaço, a barra de botões desce inteira; antes ela quebrava no meio. */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Relatórios de Campanhas")}</h1>
+          {temGuia ? (
+            <a
+              href="/api/v1/campaigns/guide"
+              download
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              <BookOpen size={16} aria-hidden />
+              <span>{t("Baixar guia de uso")}</span>
+            </a>
+          ) : null}
+        </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
             <Label htmlFor="rel-de" className="text-xs">{t("De")}</Label>
@@ -158,14 +171,6 @@ export function ListaDeCampanhas({ temGuia = false }: { temGuia?: boolean }) {
             <DownloadSimple size={16} aria-hidden />
             <span>{t("Exportar")}</span>
           </Button>
-          {temGuia ? (
-            <Button variant="outline" asChild>
-              <a href="/api/v1/campaigns/guide" download>
-                <BookOpen size={16} aria-hidden />
-                <span>{t("Baixar guia de uso")}</span>
-              </a>
-            </Button>
-          ) : null}
           <Button variant="outline" asChild>
             <Link href="/app/campaigns/settings">{t("Configuração")}</Link>
           </Button>
