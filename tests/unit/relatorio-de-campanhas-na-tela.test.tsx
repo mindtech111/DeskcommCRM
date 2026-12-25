@@ -69,6 +69,18 @@ describe("relatório de campanhas na tela", () => {
     expect(screen.getByRole("link", { name: "Rascunho novo" })).toHaveAttribute("href", "/app/campaigns/c");
   });
 
+  it("só oferece o guia de uso quando a organização tem um", async () => {
+    montar(<ListaDeCampanhas temGuia />);
+    expect(await screen.findByRole("link", { name: "Baixar guia de uso" })).toHaveAttribute(
+      "href",
+      "/api/v1/campaigns/guide",
+    );
+    cleanup();
+    montar(<ListaDeCampanhas />);
+    await screen.findByText("1.119");
+    expect(screen.queryByRole("link", { name: "Baixar guia de uso" })).toBeNull();
+  });
+
   it("a busca muda a lista e os cartões juntos", async () => {
     montar(<ListaDeCampanhas />);
     fireEvent.change(await screen.findByLabelText("Buscar campanha"), { target: { value: "modelo_b" } });

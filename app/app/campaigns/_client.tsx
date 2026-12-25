@@ -38,6 +38,7 @@ import {
 import { STATUS_DA_CAMPANHA } from "@/lib/campanhas/tipos";
 import {
   ArrowsClockwise,
+  BookOpen,
   ChatCircle,
   CurrencyDollar,
   DownloadSimple,
@@ -64,7 +65,7 @@ const MAXIMO_NA_COMPARACAO = 4;
 const caminho = (l: LinhaDoRelatorio) =>
   l.origem === "crm" ? `/app/campaigns/${l.id}` : `/app/campaigns/imported/${l.id}`;
 
-export function ListaDeCampanhas() {
+export function ListaDeCampanhas({ temGuia = false }: { temGuia?: boolean }) {
   const t = useT();
   // A data segue quem está lendo, não o idioma de quem escreveu a tela.
   const tag = useTagDeIdioma();
@@ -157,6 +158,14 @@ export function ListaDeCampanhas() {
             <DownloadSimple size={16} aria-hidden />
             <span>{t("Exportar")}</span>
           </Button>
+          {temGuia ? (
+            <Button variant="outline" asChild>
+              <a href="/api/v1/campaigns/guide" download>
+                <BookOpen size={16} aria-hidden />
+                <span>{t("Baixar guia de uso")}</span>
+              </a>
+            </Button>
+          ) : null}
           <Button variant="outline" asChild>
             <Link href="/app/campaigns/settings">{t("Configuração")}</Link>
           </Button>
