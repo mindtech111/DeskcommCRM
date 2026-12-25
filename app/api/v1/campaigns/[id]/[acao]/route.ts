@@ -31,6 +31,7 @@ import {
   pausarAcao,
   prepararAcao,
   testarAcao,
+  voltarParaRascunhoAcao,
   type Desfecho,
 } from "@/lib/campanhas/acoes";
 import { agendarSchema, testarSchema } from "@/lib/campanhas/schemas";
@@ -45,6 +46,7 @@ const ACOES = [
   "preparar",
   "iniciar",
   "agendar",
+  "rascunho",
   "pausar",
   "retomar",
   "cancelar",
@@ -111,6 +113,11 @@ export async function POST(
       desfecho = await agendarAcao(admin, campanha, new Date(parsed.data.scheduled_at), agora);
       acaoAuditada = "campaign.scheduled";
       extra = { scheduled_at: parsed.data.scheduled_at };
+      break;
+    }
+    case "rascunho": {
+      desfecho = await voltarParaRascunhoAcao(admin, campanha);
+      acaoAuditada = "campaign.returned_to_draft";
       break;
     }
     case "pausar": {

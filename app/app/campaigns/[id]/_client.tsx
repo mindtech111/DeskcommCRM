@@ -18,10 +18,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { AgendarCampanha } from "@/components/campanhas/AgendarCampanha";
 import { AbasDaAnalise, DetalhesDaCampanha } from "@/components/campanhas/AnaliseDaCampanha";
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
 import { Button } from "@/components/ui/button";
-import { custoEstimadoDaCampanha } from "@/lib/campanhas/disparo-oficial";
+import { custoEstimadoDaCampanha, LIMITE_DIARIO_PADRAO } from "@/lib/campanhas/disparo-oficial";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +40,8 @@ import { useAnaliseDaCampanha } from "@/hooks/campanhas/useRelatorioDeCampanhas"
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useContactList } from "@/hooks/contacts/useContactList";
+import { useFusoDaOrg } from "@/hooks/auth/AuthProvider";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { ArrowBendUpLeft } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -54,6 +57,9 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const acao = useAcaoDeCampanha(id);
   const [confirmando, setConfirmando] = useState<AcaoDeCampanha | null>(null);
   const [testando, setTestando] = useState(false);
+  const [agendando, setAgendando] = useState(false);
+  const fuso = useFusoDaOrg();
+  const tag = useTagDeIdioma();
   const [por, setPor] = useState<"dia" | "hora">("dia");
   const analise = useAnaliseDaCampanha("crm", id, por);
 
@@ -89,11 +95,16 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   // Cancelar também de rascunho e de preparada: desistir é decisão legítima
   // antes do fim, e é mais segura quanto mais cedo. Ver a tabela em
   // `lib/campanhas/maquina-de-estados.ts`, que diverge da Spec 12 §7.3 aqui.
-  if (c.status === "draft") disponiveis.push("preparar", "cancelar");
-  if (c.status === "ready") disponiveis.push("testar", "iniciar", "cancelar");
+  // Testar já no rascunho: o erro visto no teste se corrige antes de montar a lista.
+  // Voltar a rascunho só enquanto nada saiu; o servidor confere de novo.
+  const nadaSaiu = m !== undefined && m.contagem.enviados === 0 && m.contagem.falharam === 0;
+  if (c.status === "draft") disponiveis.push("preparar", "testar", "cancelar");
+  if (c.status === "ready") disponiveis.push("iniciar", "agendar", "testar", "rascunho", "cancelar");
   if (c.status === "running") disponiveis.push("pausar", "cancelar");
-  if (c.status === "scheduled") disponiveis.push("pausar", "cancelar");
-  if (c.status === "paused") disponiveis.push("retomar", "cancelar");
+  if (c.status === "scheduled") disponiveis.push("pausar", "rascunho", "cancelar");
+  if (c.status === "paused") {
+    disponiveis.push("retomar", "agendar", ...(nadaSaiu ? (["rascunho"] as const) : []), "cancelar");
+  }
   disponiveis.push("duplicar");
 
   // A operação da campanha: vira a primeira aba quando a análise carrega, e
@@ -185,11 +196,6 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           </p>
         ) : null}
         <p className="whitespace-pre-wrap text-sm">{c.texto_do_modelo ?? c.message_body}</p>
-        {c.daily_limit != null ? (
-          <p className="text-xs text-muted-foreground">
-            {t("Limite diário de envios")}: {c.daily_limit}
-          </p>
-        ) : null}
         <p className="text-xs text-muted-foreground">
           {t("Base legal")}: {c.base_legal === "consent" ? t("consentimento") : t("interesse legítimo")}
           {c.lia_ref ? ` (${c.lia_ref})` : ""}
@@ -270,6 +276,18 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
             <EstadoDaCampanha status={c.status} />
           </div>
+          {c.status === "scheduled" && c.scheduled_at && (
+            <p className="mt-1 text-sm">
+              {t("Começa em")}{" "}
+              <strong>
+                {new Date(c.scheduled_at).toLocaleString(tag, {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                  timeZone: fuso,
+                })}
+              </strong>
+            </p>
+          )}
           {c.failure_code && (
             <p className="mt-1 text-sm text-warning-fg">
               {c.status === "paused" && c.failure_detail ? t("A campanha parou sozinha") : t("Último problema")}
@@ -291,12 +309,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           {disponiveis.map((a) => (
             <Button
               key={a}
-              variant={a === "cancelar" ? "outline" : "default"}
+              variant={ACOES_PRINCIPAIS.has(a) ? "default" : "outline"}
               disabled={acao.isPending}
               onClick={() => {
-                // Iniciar e cancelar mexem com gente de verdade: confirmação
-                // explícita (PRD §34). As outras não pedem cerimônia.
-                if (a === "iniciar" || a === "cancelar") setConfirmando(a);
+                // Iniciar e cancelar mexem com gente de verdade, e voltar a
+                // rascunho desmonta a lista: confirmação explícita (PRD §34).
+                if (a === "iniciar" || a === "cancelar" || a === "rascunho") setConfirmando(a);
+                else if (a === "agendar") setAgendando(true);
                 // O teste precisa saber PARA QUEM: mandar para o primeiro da
                 // lista transformaria um teste num envio real a um prospect.
                 else if (a === "testar") setTestando(true);
@@ -320,7 +339,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           <p className="text-sm">
             {confirmando === "iniciar"
               ? `${t("Começar a enviar para")} ${c.snapshot_eligible} ${c.snapshot_eligible === 1 ? t("pessoa?") : t("pessoas?")} ${t("O envio segue o ritmo do número e pode levar horas.")}`
-              : t("Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.")}
+              : confirmando === "rascunho"
+                ? t(
+                    "Voltar para rascunho libera a edição do texto e do público. A lista montada é descartada, e o agendamento também, se houver.",
+                  )
+                : t("Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.")}
           </p>
           <div className="flex gap-2">
             <Button
@@ -337,6 +360,20 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             </Button>
           </div>
         </Card>
+      )}
+
+      {agendando && (
+        <AgendarCampanha
+          quantos={c.snapshot_eligible}
+          enviando={acao.isPending}
+          onCancelar={() => setAgendando(false)}
+          onAgendar={(quando) =>
+            acao.mutate(
+              { acao: "agendar", corpo: { scheduled_at: quando } },
+              { onSuccess: () => setAgendando(false) },
+            )
+          }
+        />
       )}
 
       {testando && (
@@ -504,7 +541,7 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
   const t = useT();
   const editar = useEditarCampanha(campanha.id);
   const [intervalo, setIntervalo] = useState(texto(campanha.intervalo_segundos));
-  const [tetoDia, setTetoDia] = useState(texto(campanha.teto_diario));
+  const [tetoDia, setTetoDia] = useState(texto(limiteDoDia(campanha)));
   const [tetoHora, setTetoHora] = useState(texto(campanha.teto_horario));
   const [inicio, setInicio] = useState(texto(campanha.janela_inicio_hora));
   const [fim, setFim] = useState(texto(campanha.janela_fim_hora));
@@ -517,9 +554,11 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
       <div>
         <h2 className="font-medium">{t("Ritmo desta campanha")}</h2>
         <p className="text-sm text-muted-foreground">
-          {t(
-            "Em branco, vale o ritmo do número (Conexões › Proteção de envio). O que você puser aqui só pode deixar mais devagar.",
-          )}
+          {campanha.meta_template_name
+            ? `${t("O número oficial envia no máximo uma mensagem por minuto. Sem nada em \"Máximo por dia\", vale o padrão de")} ${LIMITE_DIARIO_PADRAO}.`
+            : t(
+                "Em branco, vale o ritmo do número (Conexões › Proteção de envio). O que você puser aqui só pode deixar mais devagar.",
+              )}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -537,7 +576,9 @@ function RitmoDaCampanha({ campanha }: { campanha: CampanhaDetalhada }) {
           onClick={() =>
             editar.mutate({
               intervalo_segundos: numero(intervalo),
-              teto_diario: numero(tetoDia),
+              // Um limite só: os outros dois campos antigos do dia são limpos.
+              daily_limit: numero(tetoDia),
+              teto_diario: null,
               teto_horario: numero(tetoHora),
               janela_inicio_hora: numero(inicio),
               janela_fim_hora: numero(fim),
@@ -573,6 +614,14 @@ function CampoDeRitmo({
   );
 }
 
+/** O limite do dia que vale: o menor entre os três lugares onde ele já foi gravado. */
+function limiteDoDia(c: CampanhaDetalhada): number | null {
+  const valores = [c.daily_limit, c.teto_diario, c.audience_filter?.volume_diario].filter(
+    (n): n is number => typeof n === "number" && n > 0,
+  );
+  return valores.length > 0 ? Math.min(...valores) : null;
+}
+
 /** `null` vira campo vazio — e campo vazio volta a ser `null`, que é "herda o número". */
 function texto(valor: number | null): string {
   return valor === null || valor === undefined ? "" : String(valor);
@@ -594,10 +643,13 @@ function Numero({ titulo, valor }: { titulo: string; valor: number }) {
   );
 }
 
+const ACOES_PRINCIPAIS: ReadonlySet<AcaoDeCampanha> = new Set(["preparar", "iniciar", "pausar", "retomar"]);
+
 const ROTULO_DA_ACAO: Record<AcaoDeCampanha, string> = {
   preparar: "Preparar lista",
   iniciar: "Iniciar envio",
   agendar: "Agendar",
+  rascunho: "Voltar para rascunho",
   pausar: "Pausar",
   retomar: "Retomar",
   cancelar: "Cancelar campanha",

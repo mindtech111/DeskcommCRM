@@ -92,6 +92,9 @@ export function NovaCampanha() {
   const etapasDoPublico = useEtapas(funilDoPublico || null);
   const agentes = useAgentesPublicados();
 
+  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
+  const exigeModelo = canalEscolhido?.requires_templates === true;
+
   const filtro = useMemo(
     () => ({
       com_alguma_tag: listar(comAlgumaTag),
@@ -104,7 +107,8 @@ export function NovaCampanha() {
       min_dias_desde_ultima_compra: minDiasCompra === "" ? null : Number(minDiasCompra),
       selecao_aleatoria: selecaoAleatoria,
       excluir_quem_recebeu_modelos: listar(modelosAPular),
-      volume_diario: volumeDiario ? Number(volumeDiario) : null,
+      // No número oficial o limite do dia é um campo só, o de baixo.
+      volume_diario: !exigeModelo && volumeDiario ? Number(volumeDiario) : null,
     }),
     [
       comAlgumaTag,
@@ -118,6 +122,7 @@ export function NovaCampanha() {
       selecaoAleatoria,
       modelosAPular,
       volumeDiario,
+      exigeModelo,
     ],
   );
 
@@ -159,6 +164,7 @@ export function NovaCampanha() {
     setSelecaoAleatoria(f.selecao_aleatoria === true);
     setModelosAPular(lista(f.excluir_quem_recebeu_modelos));
     setVolumeDiario(numero(f.volume_diario));
+    if (typeof f.volume_diario === "number") setLimiteDiario(String(f.volume_diario));
     setCopiadoDe(id);
   }
   useEffect(() => {
@@ -166,9 +172,6 @@ export function NovaCampanha() {
     // Só a chegada pela URL dispara a cópia; a função muda a cada render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copiarDaUrl]);
-
-  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
-  const exigeModelo = canalEscolhido?.requires_templates === true;
 
   const temCriterio =
     filtro.com_alguma_tag.length > 0 ||
@@ -205,7 +208,7 @@ export function NovaCampanha() {
       intervalo_segundos: intervalo ? Number(intervalo) : null,
       janela_inicio_hora: janelaInicio ? Number(janelaInicio) : null,
       janela_fim_hora: janelaFim ? Number(janelaFim) : null,
-      teto_diario: tetoDiario ? Number(tetoDiario) : null,
+      teto_diario: !exigeModelo && tetoDiario ? Number(tetoDiario) : null,
       teto_horario: tetoHorario ? Number(tetoHorario) : null,
       channel_session_ids: extras,
       pipeline_id: funil || null,
@@ -335,6 +338,57 @@ export function NovaCampanha() {
       </Card>
 
       <Card className="space-y-4 p-4">
+        <h2 className="font-medium">{t("Mensagem")}</h2>
+        {exigeModelo ? (
+          <ModeloOficialDaCampanha
+            fonte={canalEscolhido?.fonte_templates}
+            nome={modeloNome}
+            idioma={modeloIdioma}
+            valores={modeloValores}
+            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
+              setModeloNome(nomeDoModelo);
+              setModeloIdioma(idioma || "pt_BR");
+              setTexto(corpo);
+              setModeloValores(salvos);
+            }}
+            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
+          />
+        ) : (
+        <Textarea
+          rows={6}
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          placeholder={t("Escreva como você falaria com uma pessoa só.")}
+          aria-label={t("Texto da mensagem")}
+        />
+        )}
+        {!exigeModelo && (
+        <div className="space-y-1 text-sm text-muted-foreground">
+          <p>{t("Você pode usar:")}</p>
+          <ul className="space-y-1">
+            {VARIAVEIS_DA_CAMPANHA.map((v) => (
+              <li key={v}>
+                <button
+                  type="button"
+                  className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
+                  onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
+                >
+                  {`{{${v}}}`}
+                </button>{" "}
+                — {t(DESCRICAO_DA_VARIAVEL[v])}
+              </li>
+            ))}
+          </ul>
+          <p>
+            {t(
+              "Quem não tiver o dado que a mensagem usa fica de fora, com o motivo na lista — mensagem com buraco não sai.",
+            )}
+          </p>
+        </div>
+        )}
+      </Card>
+
+      <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Público")}</h2>
         <div className="space-y-2">
           <Label htmlFor="copiar-publico">{t("Copiar o público de uma campanha anterior")}</Label>
@@ -460,16 +514,18 @@ export function NovaCampanha() {
               onChange={(e) => setMinDiasCompra(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="volume-diario">{t("Volume diário")}</Label>
-            <Input
-              id="volume-diario"
-              type="number"
-              min={1}
-              value={volumeDiario}
-              onChange={(e) => setVolumeDiario(e.target.value)}
-            />
-          </div>
+          {!exigeModelo && (
+            <div className="space-y-2">
+              <Label htmlFor="volume-diario">{t("Volume diário")}</Label>
+              <Input
+                id="volume-diario"
+                type="number"
+                min={1}
+                value={volumeDiario}
+                onChange={(e) => setVolumeDiario(e.target.value)}
+              />
+            </div>
+          )}
           {exigeModelo && (
             <div className="space-y-2">
               <Label htmlFor="limite-diario">{t("Limite diário de envios")}</Label>
@@ -544,57 +600,6 @@ export function NovaCampanha() {
               "O recorte bateu o teto de 20.000 negócios desta prévia — a lista pode estar incompleta. Refine o filtro para ver o todo.",
             )}
           </p>
-        )}
-      </Card>
-
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Mensagem")}</h2>
-        {exigeModelo ? (
-          <ModeloOficialDaCampanha
-            fonte={canalEscolhido?.fonte_templates}
-            nome={modeloNome}
-            idioma={modeloIdioma}
-            valores={modeloValores}
-            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
-              setModeloNome(nomeDoModelo);
-              setModeloIdioma(idioma || "pt_BR");
-              setTexto(corpo);
-              setModeloValores(salvos);
-            }}
-            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
-          />
-        ) : (
-        <Textarea
-          rows={6}
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          placeholder={t("Escreva como você falaria com uma pessoa só.")}
-          aria-label={t("Texto da mensagem")}
-        />
-        )}
-        {!exigeModelo && (
-        <div className="space-y-1 text-sm text-muted-foreground">
-          <p>{t("Você pode usar:")}</p>
-          <ul className="space-y-1">
-            {VARIAVEIS_DA_CAMPANHA.map((v) => (
-              <li key={v}>
-                <button
-                  type="button"
-                  className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
-                  onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
-                >
-                  {`{{${v}}}`}
-                </button>{" "}
-                — {t(DESCRICAO_DA_VARIAVEL[v])}
-              </li>
-            ))}
-          </ul>
-          <p>
-            {t(
-              "Quem não tiver o dado que a mensagem usa fica de fora, com o motivo na lista — mensagem com buraco não sai.",
-            )}
-          </p>
-        </div>
         )}
       </Card>
 
@@ -694,16 +699,18 @@ export function NovaCampanha() {
               onChange={(e) => setIntervalo(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="teto">{t("Máximo por dia")}</Label>
-            <Input
-              id="teto"
-              type="number"
-              min={1}
-              value={tetoDiario}
-              onChange={(e) => setTetoDiario(e.target.value)}
-            />
-          </div>
+          {!exigeModelo && (
+            <div className="space-y-2">
+              <Label htmlFor="teto">{t("Máximo por dia")}</Label>
+              <Input
+                id="teto"
+                type="number"
+                min={1}
+                value={tetoDiario}
+                onChange={(e) => setTetoDiario(e.target.value)}
+              />
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="teto-hora">{t("Máximo por hora")}</Label>
             <Input

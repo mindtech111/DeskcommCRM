@@ -64,9 +64,11 @@ export function verifyMetaSignature(
 
   const expected = createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex");
   // timingSafeEqual estoura se os tamanhos diferem — comparar antes evita
-  // transformar assinatura malformada em exceção 500.
-  if (received.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(received, "hex"), Buffer.from(expected, "hex"));
+  // transformar assinatura malformada em exceção 500. Compara os BYTES, e não o
+  // texto: 64 letras que não são hexadecimais viram um buffer mais curto.
+  const recebida = Buffer.from(received, "hex");
+  const esperada = Buffer.from(expected, "hex");
+  return recebida.length === esperada.length && timingSafeEqual(recebida, esperada);
 }
 
 /** Resposta do handshake de verificação (GET). `null` = recusar com 403. */

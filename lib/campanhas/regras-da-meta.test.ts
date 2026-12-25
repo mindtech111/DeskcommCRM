@@ -7,36 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
+import { bancoEmMemoria, type Linha } from "@/tests/helpers/banco-em-memoria";
+
 import { classificarFalhaDeDisparo, codigoDaFalha, custoEstimadoDaCampanha, deveParar } from "./disparo-oficial";
 import { aplicarFalhaOficialNaCampanha, aplicarRecusaQueChegouAntes } from "./falha-oficial";
+import { emEsperaDaPlataforma, MOTIVO_PAUSA_POR_RITMO } from "./ritmo-da-plataforma";
 import { registrarExcecaoDoEnvio, registrarFalhaDoEnvio } from "./rodada";
-
-type Linha = Record<string, unknown>;
-
-function banco(tabelas: Record<string, Linha[]>) {
-  const from = (tabela: string) => {
-    const filtros: Array<(l: Linha) => boolean> = [];
-    let patch: Linha | null = null;
-    const resolver = () => {
-      const linhas = (tabelas[tabela] ?? []).filter((l) => filtros.every((f) => f(l)));
-      if (patch) for (const l of linhas) Object.assign(l, patch);
-      return { data: linhas, error: null };
-    };
-    const q = {
-      select: () => q,
-      update: (p: Linha) => ((patch = p), q),
-      eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
-      in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
-      not: () => q,
-      order: () => q,
-      limit: () => q,
-      maybeSingle: async () => ({ data: resolver().data[0] ?? null, error: null }),
-      then: (ok: (v: unknown) => unknown) => Promise.resolve(resolver()).then(ok),
-    };
-    return q;
-  };
-  return { from } as never;
-}
 
 const AGORA = new Date("2026-12-24T15:00:00.000Z");
 const contexto = { campanhaId: "c1", organizationId: "o1", contactId: "p1", tentativa: 1 };
@@ -55,9 +31,10 @@ beforeEach(() => {
     message_id: "m1",
     status: "sending",
     sent_at: null,
+    last_attempt_at: AGORA.toISOString(),
   };
   contato = { id: "p1", organization_id: "o1", consent: { marketing: { granted_at: "x" }, outro: 1 } };
-  db = banco({ campaigns: [campanha], campaign_recipients: [alvo], contacts: [contato] });
+  db = bancoEmMemoria({ campaigns: [campanha], campaign_recipients: [alvo], contacts: [contato] });
 });
 
 const falhar = (mensagem: string, tentativa = 1) =>
@@ -118,6 +95,99 @@ describe("recusa na hora do envio", () => {
   });
 });
 
+describe("a Meta pede para ir mais devagar", () => {
+  let mensagens: Linha[];
+  const recusar = async (aviso: boolean, n: number) => {
+    const agora = new Date(AGORA.getTime() + n * 3 * 60_000);
+    mensagens.push({
+      id: `m${n}`,
+      organization_id: "o1",
+      metadata: { campaign_id: "c1" },
+      status: "failed",
+      error_code: "meta_error",
+      error_message: "meta_130429: Rate limit hit",
+      created_at: agora.toISOString(),
+    });
+    Object.assign(alvo, { status: aviso ? "failed" : "sending", message_id: `m${n}`, attempt_count: 1 });
+    if (aviso) {
+      await aplicarFalhaOficialNaCampanha(db, {
+        organizationId: "o1",
+        messageId: `m${n}`,
+        errorCode: "130429",
+        errorMessage: "x",
+      });
+      return Math.round((Date.parse(alvo.next_attempt_at as string) - Date.now()) / 60_000);
+    }
+    await registrarFalhaDoEnvio(
+      db,
+      "r1",
+      agora,
+      { error_code: "meta_error", error_message: "meta_130429: Rate limit hit", message_id: `m${n}` },
+      contexto,
+    );
+    return Math.round((Date.parse(alvo.next_attempt_at as string) - agora.getTime()) / 60_000);
+  };
+
+  beforeEach(() => {
+    mensagens = [];
+    db = bancoEmMemoria({
+      campaigns: [campanha],
+      campaign_recipients: [alvo],
+      contacts: [contato],
+      messages: mensagens,
+    });
+  });
+
+  it.each([
+    ["na hora do envio", false],
+    ["pelo aviso que chega depois", true],
+  ])("%s: espera 1, 5, 15 e 30 minutos, pausa na quinta e não tira a pessoa da lista", async (_, aviso) => {
+    // O caminho do aviso lê o relógio de verdade.
+    if (aviso) vi.useFakeTimers({ now: AGORA, toFake: ["Date"] });
+    try {
+      const esperas: number[] = [];
+      for (let n = 1; n <= 4; n++) {
+        esperas.push(await recusar(aviso, n));
+        if (aviso) vi.setSystemTime(new Date(AGORA.getTime() + n * 3 * 60_000));
+        expect(alvo).toMatchObject({ status: "pending", attempt_count: 0, message_id: null });
+      }
+      expect(esperas).toEqual([1, 5, 15, 30]);
+      expect(campanha.status).toBe("running");
+      await recusar(aviso, 5);
+      expect(campanha).toMatchObject({ status: "paused", failure_detail: MOTIVO_PAUSA_POR_RITMO });
+      expect(alvo).toMatchObject({ status: "pending", attempt_count: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("um envio aceito no meio recomeça a contagem", async () => {
+    await recusar(false, 1);
+    await recusar(false, 2);
+    mensagens.push({
+      id: "ok",
+      organization_id: "o1",
+      metadata: { campaign_id: "c1" },
+      status: "sent",
+      created_at: new Date(AGORA.getTime() + 7 * 60_000).toISOString(),
+    });
+    expect(await recusar(false, 3)).toBe(1);
+  });
+
+  it("a campanha inteira espera; passado o prazo, segue", async () => {
+    await recusar(false, 1);
+    const prazo = Date.parse(alvo.next_attempt_at as string);
+    expect(await emEsperaDaPlataforma(db, "c1", new Date(prazo - 1000))).toBe(true);
+    expect(await emEsperaDaPlataforma(db, "c1", new Date(prazo + 1000))).toBe(false);
+  });
+
+  it("131056 é ritmo com uma pessoa só: repete para ela, sem segurar a campanha", async () => {
+    await falhar("meta_131056: pair rate limit");
+    expect(alvo.status).toBe("pending");
+    expect(await emEsperaDaPlataforma(db, "c1", AGORA)).toBe(false);
+  });
+});
+
 describe("recusa que chega depois, pelo aviso da Meta", () => {
   const avisar = (codigo: string) =>
     aplicarFalhaOficialNaCampanha(db, {
@@ -166,7 +236,7 @@ describe("recusa que chega depois, pelo aviso da Meta", () => {
   it("a quinta falha igual por aviso pausa a campanha", async () => {
     const outras = Array.from({ length: 4 }, (_, i) => ({ ...alvo, id: `x${i}`, message_id: `n${i}`, status: "failed", last_error_code: "139999" }));
     alvo.status = "failed";
-    db = banco({ campaigns: [campanha], campaign_recipients: [alvo, ...outras], contacts: [contato] });
+    db = bancoEmMemoria({ campaigns: [campanha], campaign_recipients: [alvo, ...outras], contacts: [contato] });
     await avisar("139999");
     expect(campanha.status).toBe("paused");
   });
@@ -174,7 +244,7 @@ describe("recusa que chega depois, pelo aviso da Meta", () => {
   it("a recusa que chegou antes de a rodada registrar o envio não se perde", async () => {
     Object.assign(alvo, { status: "sent", sent_at: AGORA.toISOString() });
     const mensagem = { id: "m1", organization_id: "o1", status: "failed", error_code: "131042", error_message: "x" };
-    db = banco({ campaigns: [campanha], campaign_recipients: [alvo], contacts: [contato], messages: [mensagem] });
+    db = bancoEmMemoria({ campaigns: [campanha], campaign_recipients: [alvo], contacts: [contato], messages: [mensagem] });
     expect(await aplicarRecusaQueChegouAntes(db, "o1", "m1")).toBe(true);
     expect([campanha.status, alvo.status, alvo.attempt_count]).toEqual(["paused", "pending", 0]);
     mensagem.status = "sent";

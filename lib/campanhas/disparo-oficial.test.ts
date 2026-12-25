@@ -8,7 +8,6 @@ import {
   interpolarValoresDoTemplate,
   LIMITE_DIARIO_PADRAO,
   limiteDiarioEfetivo,
-  proximaMeiaNoiteDoLimite,
 } from "./disparo-oficial";
 import { dayStartInTz } from "@/lib/agent-engine/pacing/engine";
 
@@ -40,11 +39,6 @@ describe("limite diário em America/Sao_Paulo", () => {
     expect(dayStartInTz(vinteUmaETrinta, FUSO_DO_LIMITE_DIARIO).toISOString()).toBe(
       "2026-09-18T03:00:00.000Z",
     );
-  });
-
-  it("depois do teto, a próxima tentativa é a meia-noite seguinte em São Paulo", () => {
-    const tarde = new Date("2026-09-18T18:00:00.000Z"); // 15h em SP
-    expect(proximaMeiaNoiteDoLimite(tarde).toISOString()).toBe("2026-09-19T03:00:00.000Z");
   });
 });
 

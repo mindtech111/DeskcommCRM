@@ -45,6 +45,7 @@ import { logger } from "@/lib/logger";
 import { OrgNaoOperanteError, STATUS_OPERANTE, ehOperante, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 
 import { canalExigeTemplate } from "@/lib/channels/exige-template";
+import { temRiscoDeBan } from "@/lib/channels/risco-de-ban";
 import { folgaDaContaOficial } from "@/lib/channels/limite-oficial";
 
 import {
@@ -55,7 +56,6 @@ import {
   limiteDiarioEfetivo,
   MAX_TENTATIVAS,
   MOTIVO_FORA_DA_CAMPANHA,
-  proximaMeiaNoiteDoLimite,
   valoresDoTemplateComoTexto,
   vinteEQuatroHorasDepois,
 } from "./disparo-oficial";
@@ -67,7 +67,8 @@ import { motivoParaExcluir, recusouMarketing, statusDaSaida } from "./elegibilid
 import { hashDoEndereco } from "./exclusoes";
 import { renderizar } from "./renderizador";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
-import { podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
+import { podeMandarAgora, type RitmoDaCampanha } from "./ritmo";
+import { emEsperaDaPlataforma, esperarAPlataforma } from "./ritmo-da-plataforma";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { TEXTO_DA_EXCLUSAO } from "./tipos";
 
@@ -185,12 +186,11 @@ export async function rodarUmaRodadaDeCampanha(
       total.pulados += r.pulados;
       total.concluidas += r.concluidas;
       detalhes.push(`${campanha.id.slice(0, 8)}:${r.detalhe}`);
-      // Só ocupa o número quem de fato enviou: campanha parada por ritmo não
-      // pode impedir a campanha seguinte do mesmo número de ser avaliada... mas
-      // se o veto foi do CANAL, a seguinte receberia o mesmo veto. Ocupar em
-      // ambos os casos economiza a consulta; o que não pode é ocupar quando a
-      // campanha só CONCLUIU (aí o número está livre de verdade).
-      if (r.concluidas === 0) numerosAtendidos.add(campanha.channel_session_id);
+      // Só ocupa o número quem o usou ou levou um veto que é DELE (canal, conta,
+      // plataforma): a campanha seguinte receberia o mesmo veto. Quem parou pelo
+      // próprio ritmo deixa o número livre — senão a campanha que já bateu o
+      // limite do dia prende todas as outras do mesmo número até amanhã.
+      if (r.concluidas === 0 && !r.numeroLivre) numerosAtendidos.add(campanha.channel_session_id);
     } catch (err) {
       const motivo = err instanceof Error ? err.message : String(err);
       logger.warn("[campanha] rodada falhou", { campanha: campanha.id, motivo });
@@ -230,9 +230,16 @@ async function promoverAgendadas(
   }
   const ids = ((vencidas ?? []) as Array<{ id: string }>).map((c) => c.id);
   if (ids.length === 0) return 0;
+  // O início é o da PRIMEIRA vez: a campanha pausada e reagendada mantém o dela.
+  await admin
+    .from("campaigns")
+    .update({ started_at: agora.toISOString() })
+    .in("id", ids)
+    .eq("status", "scheduled")
+    .is("started_at", null);
   const { data, error } = await admin
     .from("campaigns")
-    .update({ status: "running", started_at: agora.toISOString() })
+    .update({ status: "running" })
     .in("id", ids)
     .eq("status", "scheduled")
     .select("id");
@@ -265,7 +272,14 @@ async function rodarUmaCampanha(
   admin: SupabaseClient,
   campanha: CampanhaRow,
   agora: Date,
-): Promise<{ enviadas: number; pulados: number; concluidas: number; detalhe: string }> {
+): Promise<{
+  enviadas: number;
+  pulados: number;
+  concluidas: number;
+  detalhe: string;
+  /** A espera é só desta campanha: outra do mesmo número pode ter a vez. */
+  numeroLivre?: boolean;
+}> {
   const { data: fila } = await admin
     .from("campaign_recipients")
     .select(
@@ -287,7 +301,9 @@ async function rodarUmaCampanha(
       .select("id", { count: "exact", head: true })
       .eq("campaign_id", campanha.id)
       .in("status", ["pending", "queued", "sending"]);
-    if ((count ?? 0) > 0) return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "aguardando" };
+    if ((count ?? 0) > 0) {
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "aguardando", numeroLivre: true };
+    }
 
     const { data } = await admin
       .from("campaigns")
@@ -381,17 +397,10 @@ async function rodarUmaCampanha(
   const estado = await estadoDeEnvio(admin, campanha.id, agora, knobsDoPrincipal.knobs.timezone);
   const doRitmo = podeMandarAgora(ritmo, estado, agora, knobsDoPrincipal.knobs.timezone);
   if (!doRitmo.pode) {
-    // Espera não é falha: grava QUANDO tentar de novo para a fila não ser varrida
-    // a cada tique por uma campanha que só volta amanhã.
-    const proxima = proximaTentativa(doRitmo, agora);
-    if (proxima) {
-      await admin
-        .from("campaign_recipients")
-        .update({ next_attempt_at: proxima.toISOString() })
-        .eq("id", alvo.id)
-        .eq("status", "pending");
-    }
-    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `ritmo:${doRitmo.motivo}` };
+    // Espera não é falha, e é da CAMPANHA: não se grava nada na pessoa da vez.
+    // Gravar `next_attempt_at` nela adiava um contato por minuto, trocava a
+    // ordem da fila e o segurava até amanhã mesmo se o limite subisse hoje.
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: `ritmo:${doRitmo.motivo}`, numeroLivre: true };
   }
 
   const { data: canalPrincipal } = await admin
@@ -412,13 +421,8 @@ async function rodarUmaCampanha(
     const estadoDoLimite = await estadoDeEnvio(admin, campanha.id, agora, FUSO_DO_LIMITE_DIARIO);
     if (estadoDoLimite.enviadasHoje >= tetoDoDia) {
       // Teto do dia NÃO falha a campanha: o destinatário continua pendente e o
-      // cron do dia seguinte retoma. Meia-noite em São Paulo é o corte.
-      await admin
-        .from("campaign_recipients")
-        .update({ next_attempt_at: proximaMeiaNoiteDoLimite(agora).toISOString() })
-        .eq("id", alvo.id)
-        .eq("status", "pending");
-      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_diario" };
+      // envio volta sozinho à meia-noite de São Paulo, ou antes, se o limite subir.
+      return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_diario", numeroLivre: true };
     }
   }
 
@@ -430,12 +434,10 @@ async function rodarUmaCampanha(
     agora,
   });
   if (folga.liberaEm) {
-    await admin
-      .from("campaign_recipients")
-      .update({ next_attempt_at: folga.liberaEm.toISOString() })
-      .eq("id", alvo.id)
-      .eq("status", "pending");
     return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:limite_da_conta" };
+  }
+  if (exigeTemplate && (await emEsperaDaPlataforma(admin, campanha.id, agora))) {
+    return { enviadas: 0, pulados: 0, concluidas: 0, detalhe: "ritmo:pedido_da_plataforma" };
   }
 
   // ─── O RODÍZIO: qual número fala com esta pessoa ───
@@ -450,11 +452,15 @@ async function rodarUmaCampanha(
 
     const { data: canal } = await admin
       .from("channel_sessions")
-      .select("daily_message_limit, status")
+      .select("daily_message_limit, status, provider")
       .eq("organization_id", campanha.organization_id)
       .eq("id", sessionId)
       .maybeSingle();
-    const linha = canal as { daily_message_limit: number | null; status: string } | null;
+    const linha = canal as {
+      daily_message_limit: number | null;
+      status: string;
+      provider: string | null;
+    } | null;
     // Número fora do ar não entra no rodízio: mandar por ele seria fabricar uma
     // mensagem presa em `sending` que o recovery depois marca como falha.
     if (!linha || linha.status !== "WORKING") continue;
@@ -464,16 +470,21 @@ async function rodarUmaCampanha(
       timezone: k.knobs.timezone,
       numberActivatedAt: k.numberActivatedAt,
     });
+    // Aquecimento e teto do número existem para o número não ser BANIDO. No canal
+    // oficial quem limita é a plataforma (nível da conta, acima), e aplicá-los
+    // aqui prendia um número novo em 20 mensagens por dia.
+    const banRisk = temRiscoDeBan(linha.provider);
     const decisao = decidePacing({
       now: agora,
       knobs: k.knobs,
       state: estadoDoNumero,
       crmDailyLimit: linha.daily_message_limit ?? null,
+      banRisk,
     });
     disponiveis.push({
       sessionId,
       folgaDoDia:
-        linha.daily_message_limit === null
+        !banRisk || linha.daily_message_limit === null
           ? null
           : Math.max(0, linha.daily_message_limit - estadoDoNumero.sentToday),
       podeAgora: decisao.allow,
@@ -709,7 +720,8 @@ export interface ContextoDaRecusa {
  *
  *   - vale para a lista inteira (cartão, acesso, modelo): PAUSA a campanha;
  *   - limite de marketing da pessoa (131049): espera 24 h, até o máximo de tentativas;
- *   - ritmo ou instabilidade da plataforma: volta para a fila;
+ *   - ritmo da plataforma: a campanha espera, cada vez mais, e depois pausa;
+ *   - instabilidade: volta para a fila, até o máximo de tentativas;
  *   - o resto falha com motivo em português.
  */
 export async function registrarFalhaDoEnvio(
@@ -751,9 +763,17 @@ export async function registrarFalhaDoEnvio(
     await voltarEm(vinteEQuatroHorasDepois(agora));
     return { pulados: 0, detalhe: `adiado:${classe.codigo}` };
   }
-  if (classe.classe === "ritmo_da_plataforma") {
-    await voltarEm(new Date(agora.getTime() + 60_000));
-    return { pulados: 0, detalhe: `ritmo:${classe.codigo}` };
+  if (classe.classe === "ritmo_da_plataforma" && contexto) {
+    const { pausou } = await esperarAPlataforma(admin, {
+      campanhaId: contexto.campanhaId,
+      organizationId: contexto.organizationId,
+      destinatarioId,
+      tentativa,
+      codigo: classe.codigo,
+      motivo: classe.motivo,
+      agora,
+    });
+    return { pulados: 0, detalhe: `${pausou ? "pausada" : "ritmo"}:${classe.codigo}` };
   }
   if (classe.classe === "repetivel" && tentativa < MAX_TENTATIVAS) {
     await voltarEm(new Date(agora.getTime() + tentativa * 5 * 60_000));

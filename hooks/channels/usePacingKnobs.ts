@@ -11,6 +11,8 @@ export interface PacingSessionLite {
   phone_number: string | null;
   status: string | null;
   daily_message_limit: number | null;
+  /** `false` = canal oficial: aquecimento, ritmo e teto do número não se aplicam. */
+  ban_risk?: boolean;
 }
 
 /** Estado do aquecimento, já calculado no servidor (a tela não recalcula a regra). */

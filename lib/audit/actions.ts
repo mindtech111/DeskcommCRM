@@ -954,6 +954,7 @@ export const AUDIT_ACTIONS = [
   "campaign.paused",
   "campaign.resumed",
   "campaign.cancelled",
+  "campaign.returned_to_draft",
   "campaign.duplicated",
   // Rodada do cron que MEXEU em alguma campanha (enviou, pulou, concluiu,
   // promoveu agendada). Rodada vazia não audita — o critério do `CLAUDE.md`.

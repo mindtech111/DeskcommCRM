@@ -136,6 +136,8 @@ export async function PATCH(
     "janela_fim_hora",
     "teto_diario",
     "teto_horario",
+    // O limite do dia é ritmo: subir ou baixar não pode exigir refazer a lista.
+    "daily_limit",
   ] as const;
   const mexeEmConteudo = Object.entries(entrada).some(
     ([campo, valor]) =>
@@ -196,6 +198,14 @@ export async function PATCH(
     "daily_limit",
   ] as const) {
     if (entrada[campo] !== undefined) mudanca[campo] = entrada[campo];
+  }
+  // Um limite só por dia. O "volume diário" do público é o mesmo teto com outro
+  // nome, e o envio usa o menor: deixá-lo guardado anularia o limite novo.
+  if (entrada.daily_limit !== undefined && entrada.audience_filter === undefined) {
+    const publico = campanha.audience_filter;
+    if (publico && typeof publico === "object" && (publico as { volume_diario?: unknown }).volume_diario != null) {
+      mudanca.audience_filter = { ...publico, volume_diario: null };
+    }
   }
   if (entrada.daily_limit === undefined && entrada.audience_filter?.volume_diario !== undefined) {
     mudanca.daily_limit = entrada.audience_filter.volume_diario;

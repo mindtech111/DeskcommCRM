@@ -33,9 +33,11 @@ const PERMITIDO: Record<StatusDaCampanha, readonly StatusDaCampanha[]> = {
   // enquanto NADA saiu — quem já enviou não pode reescrever a mensagem que a
   // pessoa recebeu (o guarda de "já enviou" é do chamador, que vê os envios).
   ready: ["draft", "scheduled", "running", "cancelled"],
-  scheduled: ["running", "paused", "cancelled"],
+  // Agendada e pausada também voltam a rascunho: descobrir o erro depois de
+  // agendar não pode obrigar a cancelar e duplicar. Mesmo guarda de "já enviou".
+  scheduled: ["running", "paused", "draft", "cancelled"],
   running: ["paused", "completed", "cancelled", "failed"],
-  paused: ["running", "scheduled", "cancelled"],
+  paused: ["running", "scheduled", "draft", "cancelled"],
   // Terminais de verdade: nada sai daqui. Para mandar de novo, duplica-se.
   completed: [],
   cancelled: [],

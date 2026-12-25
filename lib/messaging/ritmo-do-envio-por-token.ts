@@ -36,8 +36,7 @@ import {
   type DecisaoDeEspacamento,
 } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { ApiError } from "@/lib/api/types";
-import { capabilitiesOf, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
-import type { ChannelProvider } from "@/lib/channels/types";
+import { temRiscoDeBan } from "@/lib/channels/risco-de-ban";
 
 /**
  * Espaçamento curto é ESPERADO dentro da requisição (o throttle é ~1,2s + jitter);
@@ -68,16 +67,6 @@ export type EntradaDoFreio =
 
 /** O que `segurarEnvioPorToken` devolve e `registrarEnvioPorToken` consome. */
 export type EnvioSegurado = { channelSessionId: string } | null;
-
-function temRiscoDeBan(provider: string | null): boolean {
-  try {
-    return capabilitiesOf((provider ?? DEFAULT_CHANNEL_PROVIDER) as ChannelProvider).banRisk;
-  } catch {
-    // Provider fora da matriz: falha FECHADA. Errar para "sem risco" desarmaria
-    // o freio num número que pode ser banido.
-    return true;
-  }
-}
 
 /**
  * Segura o envio até o número poder mandar, ou recusa com 429.

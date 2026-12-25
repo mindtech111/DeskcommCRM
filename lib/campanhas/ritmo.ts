@@ -103,26 +103,3 @@ export function podeMandarAgora(
 
   return { pode: true };
 }
-
-/**
- * Quando faz sentido tentar de novo — o `next_attempt_at` do destinatário.
- *
- * Não é precisão de relógio: é para a fila não ser varrida a cada tique por uma
- * campanha que só volta amanhã. Erra sempre para MENOS (tenta um pouco antes),
- * porque quem tenta cedo recebe outro veto barato; quem tenta tarde perde janela.
- */
-export function proximaTentativa(veto: VetoDeRitmo, agora: Date): Date | null {
-  if (veto.pode) return null;
-  const ms = agora.getTime();
-  switch (veto.motivo) {
-    case "intervalo":
-      // O detalhe carrega os segundos que faltam; reconstruí-los seria duplicar
-      // a conta. Um minuto é o grão do cron — abaixo disso não há ganho.
-      return new Date(ms + 60_000);
-    case "teto_horario":
-      return new Date(ms + 10 * 60_000);
-    case "fora_da_janela":
-    case "teto_diario":
-      return new Date(ms + 30 * 60_000);
-  }
-}

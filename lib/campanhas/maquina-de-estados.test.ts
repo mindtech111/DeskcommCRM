@@ -27,6 +27,7 @@ describe("máquina de estados da campanha", () => {
       ["scheduled", "running"],
       ["scheduled", "paused"],
       ["scheduled", "cancelled"],
+      ["scheduled", "draft"],
       ["running", "paused"],
       ["running", "completed"],
       ["running", "cancelled"],
@@ -34,6 +35,7 @@ describe("máquina de estados da campanha", () => {
       ["paused", "running"],
       ["paused", "scheduled"],
       ["paused", "cancelled"],
+      ["paused", "draft"],
       ["failed", "draft"],
     ];
     for (const [de, para] of validas) {
@@ -51,6 +53,7 @@ describe("máquina de estados da campanha", () => {
       ["cancelled", "draft"],
       ["paused", "completed"],
       ["running", "ready"],
+      ["running", "draft"], // editar em pleno envio mudaria o que já foi dito
       ["failed", "running"], // não retoma execução parcial em silêncio
     ];
     for (const [de, para] of proibidas) {
