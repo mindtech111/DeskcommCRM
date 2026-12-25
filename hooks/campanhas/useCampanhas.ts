@@ -171,6 +171,7 @@ export type AcaoDeCampanha =
   | "preparar"
   | "iniciar"
   | "agendar"
+  | "rascunho"
   | "pausar"
   | "retomar"
   | "cancelar"

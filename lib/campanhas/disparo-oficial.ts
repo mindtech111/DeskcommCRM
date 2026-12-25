@@ -5,8 +5,6 @@
  * o código de recusa são as três decisões que, erradas, ou mandam duas vezes
  * ou matam a campanha inteira por um destinatário.
  */
-import { dayStartInTz } from "@/lib/agent-engine/pacing/engine";
-
 import { renderizar, type ValoresDoDestinatario } from "./renderizador";
 
 /** Meia-noite a meia-noite no horário de Brasília, como o teto pede. */
@@ -51,21 +49,6 @@ export function limiteDiarioEfetivo(entrada: {
   );
   if (candidatos.length > 0) return Math.min(...candidatos);
   return entrada.exigeTemplate ? LIMITE_DIARIO_PADRAO : null;
-}
-
-export function inicioDoDiaDoLimite(agora: Date): Date {
-  return dayStartInTz(agora, FUSO_DO_LIMITE_DIARIO);
-}
-
-/** Próxima meia-noite em São Paulo — quando o teto do dia zera. */
-export function proximaMeiaNoiteDoLimite(agora: Date): Date {
-  const inicio = inicioDoDiaDoLimite(agora);
-  // Sem horário de verão no Brasil desde 2019: +24h cai na meia-noite seguinte.
-  const tentativa = new Date(inicio.getTime() + 24 * 60 * 60 * 1000);
-  const inicioSeguinte = inicioDoDiaDoLimite(tentativa);
-  return inicioSeguinte.getTime() > agora.getTime()
-    ? inicioSeguinte
-    : new Date(inicioSeguinte.getTime() + 24 * 60 * 60 * 1000);
 }
 
 export function valoresDoTemplateComoTexto(
@@ -182,7 +165,10 @@ const EXIGE_PAUSA = new Set([
 ]);
 
 /** Só códigos em que a própria plataforma afirma que NÃO enviou: repetir não duplica. */
-const REPETIVEL = new Set(["2", "131000", "131016", "131057", "133004"]);
+const REPETIVEL = new Set(["2", "131000", "131016", "131056", "131057", "133004"]);
+
+/** Pedido de menos ritmo para o número inteiro. O 131056 é só do contato: fica em `REPETIVEL`. */
+export const CODIGOS_DE_RITMO: ReadonlySet<string> = new Set(["4", "80007", "130429"]);
 
 const PERMANENTE = new Set([
   "130403", "130472", "131021", "131026", "131047", "131050", "131051",
@@ -223,7 +209,7 @@ export function classificarFalhaDeDisparo(
   if (codigo === "131049") {
     return { classe: "limite_por_contato", codigo, motivo };
   }
-  if (codigo === "130429" || codigo === "80007" || codigo === "4" || codigo === "131056") {
+  if (CODIGOS_DE_RITMO.has(codigo)) {
     return { classe: "ritmo_da_plataforma", codigo, motivo };
   }
   // 200 a 299 é permissão retirada (tabela de erros da Meta).

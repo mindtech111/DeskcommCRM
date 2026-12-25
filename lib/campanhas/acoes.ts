@@ -1,8 +1,8 @@
 /**
- * As AÇÕES da campanha — preparar, iniciar, agendar, pausar, retomar, cancelar,
- * duplicar e testar.
+ * As AÇÕES da campanha — preparar, voltar a rascunho, iniciar, agendar, pausar,
+ * retomar, cancelar, duplicar e testar.
  *
- * Moram aqui, e não em oito rotas, porque as oito fazem a mesma coisa em volta:
+ * Moram aqui, e não em nove rotas, porque as nove fazem a mesma coisa em volta:
  * carregar a campanha da organização certa, perguntar à máquina de estados se a
  * transição vale, escrever, auditar. Espalhado, esse "em volta" diverge — e o
  * dia em que uma rota esquecer de conferir o estado é o dia em que uma campanha
@@ -24,6 +24,7 @@ import { canalExigeTemplate } from "@/lib/channels/exige-template";
 
 import { baseLegalValida, motivoParaExcluir, recusouMarketing } from "./elegibilidade";
 import { ehStatusDaCampanha, podeTransitar } from "./maquina-de-estados";
+import { gravarPool, lerPoolExtra } from "./pool-de-numeros";
 import { prepararCampanha } from "./preparacao";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { camposDoDestinatario } from "./consulta-de-audiencia";
@@ -50,6 +51,7 @@ export interface CampanhaCarregada {
   audience_version: number;
   content_version: number;
   scheduled_at: string | null;
+  started_at: string | null;
   intervalo_segundos: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
@@ -60,6 +62,12 @@ export interface CampanhaCarregada {
   meta_template_language: string | null;
   meta_template_values: unknown;
   daily_limit: number | null;
+  pipeline_id: string | null;
+  stage_id: string | null;
+  agent_id: string | null;
+  reply_assignment_mode: "specific" | "round_robin" | null;
+  reply_assignee_user_id: string | null;
+  reply_assignee_user_ids: string[] | null;
 }
 
 export type Recusa = { ok: false; codigo: ApiErrorCode; mensagem: string; status: number };
@@ -67,9 +75,10 @@ export type Desfecho<T = unknown> = ({ ok: true } & T) | Recusa;
 
 const COLUNAS =
   "id, organization_id, name, status, channel_session_id, message_body, base_legal, lia_ref, " +
-  "audience_filter, audience_version, content_version, scheduled_at, description, " +
+  "audience_filter, audience_version, content_version, scheduled_at, started_at, description, " +
   "intervalo_segundos, janela_inicio_hora, janela_fim_hora, teto_diario, teto_horario, " +
-  "meta_template_name, meta_template_language, meta_template_values, daily_limit";
+  "meta_template_name, meta_template_language, meta_template_values, daily_limit, " +
+  "pipeline_id, stage_id, agent_id, reply_assignment_mode, reply_assignee_user_id, reply_assignee_user_ids";
 
 export async function carregarCampanha(
   admin: SupabaseClient,
@@ -165,7 +174,10 @@ export async function prepararAcao(
   c: CampanhaCarregada,
   agora: Date,
 ): Promise<Desfecho<{ resumo: { total: number; elegiveis: number; excluidos: number } }>> {
-  const recusa = recusaDeTransicao(c.status, "preparing") ?? faltaParaEnviar(c);
+  // O modelo é conferido AQUI, e não só ao iniciar: um campo vazio descoberto
+  // depois da lista pronta custava desmontar a campanha para corrigir.
+  const recusa =
+    recusaDeTransicao(c.status, "preparing") ?? faltaParaEnviar(c) ?? (await faltaNoModelo(admin, c));
   if (recusa) return recusa;
   if (await jaEnviou(admin, c.id)) {
     return {
@@ -231,6 +243,9 @@ export async function prepararAcao(
         snapshot_eligible: resumo.elegiveis,
         snapshot_excluded: resumo.excluidos,
         audience_version: c.audience_version + 1,
+        // O problema de uma preparação anterior foi resolvido.
+        failure_code: null,
+        failure_detail: null,
       })
       .eq("id", c.id)
       .eq("status", "preparing");
@@ -255,6 +270,62 @@ async function voltarAoRascunho(admin: SupabaseClient, id: string, codigo: strin
     .update({ status: "draft", failure_code: codigo })
     .eq("id", id)
     .eq("status", "preparing");
+}
+
+/** Quem já recebeu, está recebendo agora ou foi recusado: a lista tem histórico. */
+const COM_HISTORICO = ["queued", "sending", "sent", "delivered", "read", "replied", "failed"];
+
+/**
+ * De volta ao rascunho para corrigir texto, público ou modelo. A lista montada
+ * deixa de valer e é refeita na próxima preparação.
+ */
+export async function voltarParaRascunhoAcao(
+  admin: SupabaseClient,
+  c: CampanhaCarregada,
+): Promise<Desfecho> {
+  const recusa = recusaDeTransicao(c.status, "draft");
+  if (recusa) return recusa;
+  const { count, error } = await admin
+    .from("campaign_recipients")
+    .select("id", { count: "exact", head: true })
+    .eq("campaign_id", c.id)
+    .in("status", COM_HISTORICO);
+  if (error || (count ?? 0) > 0) {
+    return {
+      ok: false,
+      codigo: "campanha_nao_editavel",
+      mensagem: error
+        ? "Não foi possível conferir se a campanha já enviou. Tente de novo."
+        : "Esta campanha já começou a enviar. Duplique para mudar o texto ou o público.",
+      status: 409,
+    };
+  }
+  const { data } = await admin
+    .from("campaigns")
+    .update({
+      status: "draft",
+      scheduled_at: null,
+      prepared_at: null,
+      started_at: null,
+      paused_at: null,
+      snapshot_total: 0,
+      snapshot_eligible: 0,
+      snapshot_excluded: 0,
+      failure_code: null,
+      failure_detail: null,
+    })
+    .eq("id", c.id)
+    .eq("status", c.status)
+    .select("id");
+  if ((data ?? []).length === 0) return conflitoDeCorrida();
+  // A rodada só olha campanha `running`: com o status já trocado, ninguém envia
+  // para esta lista. Sem apagar, a tela mostraria gente numa campanha sem lista.
+  await admin
+    .from("campaign_recipients")
+    .delete()
+    .eq("organization_id", c.organization_id)
+    .eq("campaign_id", c.id);
+  return { ok: true };
 }
 
 export async function iniciarAcao(
@@ -284,7 +355,8 @@ export async function iniciarAcao(
     .from("campaigns")
     .update({
       status: "running",
-      started_at: agora.toISOString(),
+      // Retomar não é começar de novo: o início continua sendo o da primeira vez.
+      started_at: c.started_at ?? agora.toISOString(),
       paused_at: null,
       scheduled_at: null,
       // O problema que parou a campanha foi resolvido: a tela não o repete.
@@ -316,7 +388,13 @@ export async function agendarAcao(
   }
   const { data } = await admin
     .from("campaigns")
-    .update({ status: "scheduled", scheduled_at: quando.toISOString(), paused_at: null })
+    .update({
+      status: "scheduled",
+      scheduled_at: quando.toISOString(),
+      paused_at: null,
+      failure_code: null,
+      failure_detail: null,
+    })
     .eq("id", c.id)
     .eq("status", c.status)
     .select("id");
@@ -394,6 +472,14 @@ export async function duplicarAcao(
       meta_template_language: c.meta_template_language,
       meta_template_values: c.meta_template_values,
       daily_limit: c.daily_limit,
+      // O destino da resposta faz parte da intenção: sem ele, quem responde à
+      // cópia cai no funil padrão e sem dono, em silêncio.
+      pipeline_id: c.pipeline_id,
+      stage_id: c.stage_id,
+      agent_id: c.agent_id,
+      reply_assignment_mode: c.reply_assignment_mode,
+      reply_assignee_user_id: c.reply_assignee_user_id,
+      reply_assignee_user_ids: c.reply_assignee_user_ids ?? [],
       created_by: autorId,
       // Nada de destinatário, resultado, agenda ou carimbo de execução: a cópia
       // é uma INTENÇÃO nova, e herdar números faria a tela mostrar entrega de
@@ -409,7 +495,17 @@ export async function duplicarAcao(
       status: 422,
     };
   }
-  return { ok: true, id: (data as { id: string }).id };
+  const id = (data as { id: string }).id;
+  const extras = await lerPoolExtra(admin, c.organization_id, c.id);
+  if (extras.length > 0) {
+    await gravarPool(admin, {
+      organizationId: c.organization_id,
+      campanhaId: id,
+      principal: c.channel_session_id,
+      extras,
+    });
+  }
+  return { ok: true, id };
 }
 
 /**

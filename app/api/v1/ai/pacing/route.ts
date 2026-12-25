@@ -17,6 +17,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
+import { temRiscoDeBan } from "@/lib/channels/risco-de-ban";
 import {
   pacingKnobsUpdateSchema,
   knobsView,
@@ -57,7 +58,7 @@ export async function GET(): Promise<Response> {
   const [{ data: sessions, error: sErr }, { data: knobs, error: kErr }, fusoDaOrg] = await Promise.all([
     admin
       .from("channel_sessions")
-      .select("id, waha_session_name, display_name, phone_number, status, daily_message_limit")
+      .select("id, waha_session_name, display_name, phone_number, status, daily_message_limit, provider")
       .eq("organization_id", org.orgId)
       // Canal arquivado foi excluído pelo usuário: não volta como opção aqui.
       .is("archived_at", null)
@@ -78,8 +79,9 @@ export async function GET(): Promise<Response> {
   const byuSession = new Map<string, ChannelKnobsRow>(
     (knobs ?? []).map((k) => [k.channel_session_id as string, k as unknown as ChannelKnobsRow]),
   );
-  const items = (sessions ?? []).map((s) => ({
-    channel_session: s,
+  const items = (sessions ?? []).map(({ provider, ...s }) => ({
+    // A tela esconde o que não vale para o canal; o nome do provider não sai daqui.
+    channel_session: { ...s, ban_risk: temRiscoDeBan(provider as string | null) },
     ...knobsView(byuSession.get(s.id) ?? null, new Date(), fusoDaOrg),
   }));
   return ok({ items }, { requestId });

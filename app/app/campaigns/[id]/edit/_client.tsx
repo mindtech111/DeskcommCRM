@@ -117,7 +117,10 @@ export function EditarCampanha({ id }: { id: string }) {
           )
         : {},
     );
-    setLimiteDiario(c.daily_limit == null ? String(LIMITE_DIARIO_PADRAO) : String(c.daily_limit));
+    const limites = [c.daily_limit, f.volume_diario, c.teto_diario].filter(
+      (n): n is number => typeof n === "number",
+    );
+    setLimiteDiario(String(limites.length > 0 ? Math.min(...limites) : LIMITE_DIARIO_PADRAO));
     setFunil(c.pipeline_id ?? "");
     setEtapa(c.stage_id ?? "");
     setAgente(c.agent_id ?? "");
@@ -127,8 +130,22 @@ export function EditarCampanha({ id }: { id: string }) {
     setCarregado(true);
   }, [campanha.data, carregado]);
 
+  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
+  const exigeModelo = canalEscolhido?.requires_templates === true;
+
+  // O que esta tela não mostra (funil, etapa, modelos a pular, contatos tirados à
+  // mão) continua valendo: sair sem ele aumentaria a lista sem ninguém perceber.
+  const guardado = useMemo(
+    () => (campanha.data?.audience_filter ?? {}) as Record<string, unknown>,
+    [campanha.data],
+  );
+  const criteriosGuardados = [guardado.funis, guardado.etapas, guardado.excluir_quem_recebeu_modelos].some(
+    (v) => Array.isArray(v) && v.length > 0,
+  );
+
   const filtro = useMemo(
     () => ({
+      ...guardado,
       com_alguma_tag: listar(comAlgumaTag),
       sem_tags: listar(semTags),
       sem_interacao_ha_dias: semInteracao ? Number(semInteracao) : null,
@@ -136,7 +153,7 @@ export function EditarCampanha({ id }: { id: string }) {
       min_dias_desde_ultima_campanha: minDiasCampanha === "" ? null : Number(minDiasCampanha),
       min_dias_desde_ultima_compra: minDiasCompra === "" ? null : Number(minDiasCompra),
       selecao_aleatoria: selecaoAleatoria,
-      volume_diario: volumeDiario ? Number(volumeDiario) : null,
+      volume_diario: !exigeModelo && volumeDiario ? Number(volumeDiario) : null,
     }),
     [
       comAlgumaTag,
@@ -147,12 +164,16 @@ export function EditarCampanha({ id }: { id: string }) {
       minDiasCompra,
       selecaoAleatoria,
       volumeDiario,
+      guardado,
+      exigeModelo,
     ],
   );
 
   const temCriterio =
     filtro.com_alguma_tag.length > 0 ||
     filtro.sem_tags.length > 0 ||
+    (Array.isArray(guardado.funis) && guardado.funis.length > 0) ||
+    (Array.isArray(guardado.etapas) && guardado.etapas.length > 0) ||
     filtro.sem_interacao_ha_dias !== null ||
     filtro.min_dias_desde_ultima_campanha !== null ||
     filtro.min_dias_desde_ultima_compra !== null;
@@ -197,9 +218,6 @@ export function EditarCampanha({ id }: { id: string }) {
       </div>
     );
   }
-
-  const canalEscolhido = (canais.data ?? []).find((c) => c.id === canal);
-  const exigeModelo = canalEscolhido?.requires_templates === true;
 
   const podeSalvar =
     nome.trim() !== "" &&
@@ -268,7 +286,54 @@ export function EditarCampanha({ id }: { id: string }) {
       </Card>
 
       <Card className="space-y-4 p-4">
+        <h2 className="font-medium">{t("Mensagem")}</h2>
+        {exigeModelo ? (
+          <ModeloOficialDaCampanha
+            fonte={canalEscolhido?.fonte_templates}
+            nome={modeloNome}
+            idioma={modeloIdioma}
+            valores={modeloValores}
+            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
+              setModeloNome(nomeDoModelo);
+              setModeloIdioma(idioma || "pt_BR");
+              setTexto(corpo);
+              setModeloValores(salvos);
+            }}
+            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
+          />
+        ) : (
+          <>
+            <Textarea
+              rows={6}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              aria-label={t("Texto da mensagem")}
+            />
+            <ul className="space-y-1 text-sm text-muted-foreground">
+              {VARIAVEIS_DA_CAMPANHA.map((v) => (
+                <li key={v}>
+                  <button
+                    type="button"
+                    className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
+                    onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
+                  >
+                    {`{{${v}}}`}
+                  </button>{" "}
+                  — {t(DESCRICAO_DA_VARIAVEL[v])}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
+
+      <Card className="space-y-4 p-4">
         <h2 className="font-medium">{t("Público")}</h2>
+        {criteriosGuardados && (
+          <p className="text-sm text-muted-foreground">
+            {t("Os filtros de funil, etapa e modelos já recebidos desta campanha continuam valendo.")}
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="e-com-tags">{t("Com alguma destas etiquetas")}</Label>
@@ -330,16 +395,18 @@ export function EditarCampanha({ id }: { id: string }) {
               onChange={(e) => setMinDiasCompra(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="e-volume-diario">{t("Volume diário")}</Label>
-            <Input
-              id="e-volume-diario"
-              type="number"
-              min={1}
-              value={volumeDiario}
-              onChange={(e) => setVolumeDiario(e.target.value)}
-            />
-          </div>
+          {!exigeModelo && (
+            <div className="space-y-2">
+              <Label htmlFor="e-volume-diario">{t("Volume diário")}</Label>
+              <Input
+                id="e-volume-diario"
+                type="number"
+                min={1}
+                value={volumeDiario}
+                onChange={(e) => setVolumeDiario(e.target.value)}
+              />
+            </div>
+          )}
           {exigeModelo && (
             <div className="space-y-2">
               <Label htmlFor="e-limite-diario">{t("Limite diário de envios")}</Label>
@@ -368,7 +435,12 @@ export function EditarCampanha({ id }: { id: string }) {
             variant="outline"
             disabled={!temCriterio || previa.isPending}
             onClick={() =>
-              previa.mutate({ audience_filter: filtro, message_body: texto, campaign_id: id })
+              previa.mutate({
+                audience_filter: filtro,
+                message_body: texto,
+                campaign_id: id,
+                meta_template_name: exigeModelo && modeloNome.trim() ? modeloNome.trim() : null,
+              })
             }
           >
             {previa.isPending ? t("Contando…") : t("Ver quantas pessoas")}
@@ -462,48 +534,6 @@ export function EditarCampanha({ id }: { id: string }) {
         />
       </Card>
 
-      <Card className="space-y-4 p-4">
-        <h2 className="font-medium">{t("Mensagem")}</h2>
-        {exigeModelo ? (
-          <ModeloOficialDaCampanha
-            fonte={canalEscolhido?.fonte_templates}
-            nome={modeloNome}
-            idioma={modeloIdioma}
-            valores={modeloValores}
-            onNome={(nomeDoModelo, idioma, corpo, salvos) => {
-              setModeloNome(nomeDoModelo);
-              setModeloIdioma(idioma || "pt_BR");
-              setTexto(corpo);
-              setModeloValores(salvos);
-            }}
-            onValor={(chave, valor) => setModeloValores((atual) => ({ ...atual, [chave]: valor }))}
-          />
-        ) : (
-          <>
-            <Textarea
-              rows={6}
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              aria-label={t("Texto da mensagem")}
-            />
-            <ul className="space-y-1 text-sm text-muted-foreground">
-              {VARIAVEIS_DA_CAMPANHA.map((v) => (
-                <li key={v}>
-                  <button
-                    type="button"
-                    className="rounded-md bg-surface-elevated px-1 font-mono text-xs"
-                    onClick={() => setTexto((atual) => `${atual}{{${v}}}`)}
-                  >
-                    {`{{${v}}}`}
-                  </button>{" "}
-                  — {t(DESCRICAO_DA_VARIAVEL[v])}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </Card>
-
       <div className="flex items-center justify-end gap-2">
         <Button variant="outline" onClick={() => router.push(`/app/campaigns/${id}`)}>
           {t("Cancelar")}
@@ -523,6 +553,7 @@ export function EditarCampanha({ id }: { id: string }) {
                 : volumeDiario
                   ? Number(volumeDiario)
                   : null,
+              ...(exigeModelo ? { teto_diario: null } : {}),
               meta_template_name: exigeModelo ? modeloNome.trim() : null,
               meta_template_language: exigeModelo ? modeloIdioma || "pt_BR" : null,
               meta_template_values: exigeModelo ? modeloValores : null,

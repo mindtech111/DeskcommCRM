@@ -7,7 +7,8 @@
  * ao contato o mesmo destino que ele teria se a recusa viesse na hora:
  *
  *   - vale para a lista inteira (cartão, acesso, modelo): PAUSA a campanha;
- *   - 131049, ritmo ou instabilidade: volta para a fila, até o máximo de tentativas;
+ *   - ritmo da plataforma: a campanha espera, cada vez mais, e depois pausa;
+ *   - 131049 ou instabilidade: volta para a fila, até o máximo de tentativas;
  *   - 131050: registra a recusa de marketing no contato;
  *   - o resto fica como falha, com o motivo em português.
  */
@@ -21,6 +22,7 @@ import {
 } from "./disparo-oficial";
 import { pausarPorFalha, pausarSeRepetirAFalha } from "./pausa-por-falha";
 import { CODIGO_RECUSA_DE_MARKETING, registrarRecusaDeMarketing } from "./recusa-de-marketing";
+import { esperarAPlataforma } from "./ritmo-da-plataforma";
 
 /** Quem ainda não teve a mensagem entregue. */
 const SEM_ENTREGA = ["queued", "sending", "sent", "failed"];
@@ -74,10 +76,23 @@ export async function aplicarFalhaOficialNaCampanha(
   }
 
   const tentativa = alvo.attempt_count ?? 1;
+  if (falha.classe === "ritmo_da_plataforma" && (await campanhaAberta(admin, entrada.organizationId, alvo.campaign_id))) {
+    await esperarAPlataforma(admin, {
+      campanhaId: alvo.campaign_id,
+      organizationId: entrada.organizationId,
+      destinatarioId: alvo.id,
+      tentativa,
+      codigo: falha.codigo,
+      motivo: falha.motivo,
+      agora,
+    });
+    return;
+  }
+
   const espera =
     falha.classe === "limite_por_contato"
       ? vinteEQuatroHorasDepois(agora)
-      : falha.classe === "repetivel" || falha.classe === "ritmo_da_plataforma"
+      : falha.classe === "repetivel"
         ? new Date(agora.getTime() + tentativa * 5 * 60_000)
         : null;
   if (espera && tentativa < MAX_TENTATIVAS && (await campanhaAberta(admin, entrada.organizationId, alvo.campaign_id))) {

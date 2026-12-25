@@ -36,6 +36,8 @@ describe("verifyMetaSignature", () => {
     // guard isso viraria 500 e a Meta re-entregaria o payload em loop.
     expect(() => verifyMetaSignature(body, "sha256=abcd", SECRET)).not.toThrow();
     expect(verifyMetaSignature(body, "sha256=abcd", SECRET)).toBe(false);
+    // 64 caracteres que não são hexadecimais: mesmo tamanho em texto, zero bytes.
+    expect(verifyMetaSignature(body, `sha256=${"z".repeat(64)}`, SECRET)).toBe(false);
   });
 
   it("sem header e sem segredo = false (fail-closed)", () => {

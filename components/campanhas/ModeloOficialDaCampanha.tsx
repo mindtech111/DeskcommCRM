@@ -5,13 +5,18 @@
  * Os slots vêm da rota, derivados da definição — a tela não conta `{{n}}`.
  * Cada valor pode usar as variáveis da campanha (`{{nome}}`, `{{primeiro_nome}}`,
  * `{{telefone}}`); o envio interpola por destinatário.
+ *
+ * A prévia sai de `renderTemplatePreview`, o mesmo núcleo que monta o texto do
+ * envio: escolher o modelo pelo nome, sem ver o que ele diz, é escolher no escuro.
  */
+import { PreviaDaDefinicao } from "@/components/connections/PreviaDaDefinicao";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTemplates, type TemplateView } from "@/hooks/channels/useTemplates";
 import { rotaDeTemplates, type FonteDeTemplates } from "@/lib/channels/templates-fonte";
 import { useT } from "@/hooks/i18n/useT";
-import { DESCRICAO_DA_VARIAVEL, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
+import { DESCRICAO_DA_VARIAVEL, renderizar, VARIAVEIS_DA_CAMPANHA } from "@/lib/campanhas/renderizador";
+import { renderTemplatePreview } from "@/lib/channels/meta/render-template";
 
 export function ModeloOficialDaCampanha(props: {
   fonte: FonteDeTemplates | null | undefined;
@@ -93,6 +98,62 @@ export function ModeloOficialDaCampanha(props: {
           </ul>
         </div>
       )}
+
+      {escolhido && <PreviaDoModelo modelo={escolhido} valores={props.valores} />}
+    </div>
+  );
+}
+
+/** Quem aparece na prévia no lugar de `{{nome}}` e `{{telefone}}`. */
+const PESSOA_DE_EXEMPLO = { nome: "Maria Silva", telefone: "+55 11 99999-0000" };
+
+const TIPO_DO_BOTAO = { URL: "url", PHONE_NUMBER: "phone_number" } as const;
+
+function PreviaDoModelo({ modelo, valores }: { modelo: TemplateView; valores: Record<string, string> }) {
+  const t = useT();
+  // Campo vazio vira um aviso no lugar dele: deixar o `{{1}}` cru parece texto do
+  // modelo, e é justamente o buraco que impede o envio.
+  const preenchidos = Object.fromEntries(
+    (modelo.slots ?? []).map((s) => {
+      const valor = (valores[s.valueKey] ?? "").trim();
+      return [
+        s.valueKey,
+        valor === "" ? `[${t("preencher")} ${s.key}]` : renderizar(valor, PESSOA_DE_EXEMPLO).texto,
+      ];
+    }),
+  );
+  const previa = renderTemplatePreview(modelo.components ?? [], preenchidos, {
+    name: modelo.name,
+    language: modelo.language,
+    parameterFormat: modelo.parameterFormat,
+  });
+  const imagem = previa.midia?.formato === "image" ? (previa.midia.link ?? "") : "";
+  const imagemPronta = /^https?:\/\//.test(imagem);
+  const semImagem =
+    previa.midia && !imagemPronta
+      ? previa.midia.formato === "image"
+        ? `[${t("Imagem: falta o link")}]`
+        : previa.midia.formato === "video"
+          ? `[${t("Vídeo")}]`
+          : `[${t("Documento")}]`
+      : "";
+
+  return (
+    <div className="space-y-1" data-testid="previa-da-campanha">
+      <PreviaDaDefinicao
+        cabecalho={previa.cabecalho ?? semImagem}
+        midiaUrl={imagemPronta ? imagem : ""}
+        corpo={previa.corpo}
+        rodape={previa.rodape ?? ""}
+        botoes={previa.botoes.map((b) => ({
+          tipo: TIPO_DO_BOTAO[b.tipo.toUpperCase() as keyof typeof TIPO_DO_BOTAO] ?? "quick_reply",
+          texto: b.texto,
+        }))}
+      />
+      <p className="text-sm text-muted-foreground">
+        {t("Exemplo com o nome Maria Silva. Cada pessoa recebe com os dados dela.")}
+        {previa.cards.length > 0 ? ` ${t("Os itens do carrossel não aparecem aqui.")}` : ""}
+      </p>
     </div>
   );
 }

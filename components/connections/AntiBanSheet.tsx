@@ -165,6 +165,8 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
           : [...f.prospeccao_dias, dia].sort((a, b) => a - b),
       };
     });
+  // Canal oficial: a plataforma limita, e estes campos não mudam nada no envio.
+  const semRiscoDeBan = item.channel_session.ban_risk === false;
   // Zero dia marcado = fila da prospecção parada em silêncio: o servidor
   // recusaria com 422, mas a ficha não pode oferecer o gesto que só dá erro.
   const prospeccaoDiasValidos = form.prospeccao_dias.length >= 1;
@@ -237,46 +239,54 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
         </SheetHeader>
 
         <div className="flex flex-col gap-5 px-4 py-2" data-testid="anti-ban-form">
-          <fieldset className="flex flex-col gap-2" data-testid="aquecimento">
-            <Label htmlFor="numero-em-uso-desde">{t("Este número é usado desde")}</Label>
-            <Input
-              id="numero-em-uso-desde"
-              type="date"
-              // O dia LOCAL, que é o que este campo fala. Com o dia UTC, às 21h
-              // em São Paulo o limite já oferecia amanhã.
-              max={diaDeHojeLocal()}
-              value={form.numero_em_uso_desde}
-              onChange={(e) => set({ numero_em_uso_desde: e.target.value })}
-              disabled={!canWrite || form.pular_aquecimento}
-              className="w-48"
-            />
-            <p className="text-xs text-muted-foreground">
+          {semRiscoDeBan ? (
+            <p className="rounded-md bg-muted/60 p-3 text-sm" data-testid="numero-oficial">
               {t(
-                "A conexão pode ser nova sem que o número seja. O aquecimento conta a idade do NÚMERO — em branco, ele é tratado como recém-criado e começa liberando pouco por dia. Uma data já salva não some se você limpar o campo: para mudá-la, informe outra.",
+                "Número oficial da Meta: aquecimento, intervalo e teto diário do número não se aplicam. Quem limita é a Meta, pelo nível da conta, e o limite por dia de cada campanha.",
               )}
             </p>
-
-            <div className="mt-1 flex items-center gap-2">
-              <Switch
-                id="pular-aquecimento"
-                checked={form.pular_aquecimento}
-                onCheckedChange={(v) => set({ pular_aquecimento: v })}
-                disabled={!canWrite}
+          ) : (
+            <fieldset className="flex flex-col gap-2" data-testid="aquecimento">
+              <Label htmlFor="numero-em-uso-desde">{t("Este número é usado desde")}</Label>
+              <Input
+                id="numero-em-uso-desde"
+                type="date"
+                // O dia LOCAL, que é o que este campo fala. Com o dia UTC, às 21h
+                // em São Paulo o limite já oferecia amanhã.
+                max={diaDeHojeLocal()}
+                value={form.numero_em_uso_desde}
+                onChange={(e) => set({ numero_em_uso_desde: e.target.value })}
+                disabled={!canWrite || form.pular_aquecimento}
+                className="w-48"
               />
-              <Label htmlFor="pular-aquecimento" className="font-normal">
-                {t("Este número já está aquecido — pular o aquecimento")}
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {form.pular_aquecimento
-                ? t(
-                    "Vale só o teto diário abaixo. Use apenas se o número já envia há semanas: pular o aquecimento num número novo é o caminho mais rápido para o bloqueio.",
-                  )
-                : item.warmup.cap_today === null
-                  ? `${t("Número com")} ${item.warmup.age_days} ${t("dia(s) de uso — já formado. Vale só o teto diário abaixo.")}`
-                  : `${t("Hoje o aquecimento libera")} ${item.warmup.cap_today} ${t("envio(s) — o número tem")} ${item.warmup.age_days} ${t("dia(s) de uso. Enquanto esse número for menor que o teto diário, é ELE que limita, e mexer no teto diário não muda nada.")}`}
-            </p>
-          </fieldset>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "A conexão pode ser nova sem que o número seja. O aquecimento conta a idade do NÚMERO — em branco, ele é tratado como recém-criado e começa liberando pouco por dia. Uma data já salva não some se você limpar o campo: para mudá-la, informe outra.",
+                )}
+              </p>
+
+              <div className="mt-1 flex items-center gap-2">
+                <Switch
+                  id="pular-aquecimento"
+                  checked={form.pular_aquecimento}
+                  onCheckedChange={(v) => set({ pular_aquecimento: v })}
+                  disabled={!canWrite}
+                />
+                <Label htmlFor="pular-aquecimento" className="font-normal">
+                  {t("Este número já está aquecido — pular o aquecimento")}
+                </Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {form.pular_aquecimento
+                  ? t(
+                      "Vale só o teto diário abaixo. Use apenas se o número já envia há semanas: pular o aquecimento num número novo é o caminho mais rápido para o bloqueio.",
+                    )
+                  : item.warmup.cap_today === null
+                    ? `${t("Número com")} ${item.warmup.age_days} ${t("dia(s) de uso — já formado. Vale só o teto diário abaixo.")}`
+                    : `${t("Hoje o aquecimento libera")} ${item.warmup.cap_today} ${t("envio(s) — o número tem")} ${item.warmup.age_days} ${t("dia(s) de uso. Enquanto esse número for menor que o teto diário, é ELE que limita, e mexer no teto diário não muda nada.")}`}
+              </p>
+            </fieldset>
+          )}
 
           <fieldset className="flex flex-col gap-2">
             <Label>{t("Janela de resposta (horário local)")}</Label>
@@ -404,42 +414,44 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
             />
           </fieldset>
 
-          <fieldset className="flex flex-col gap-2">
-            <Label>{t("Ritmo entre envios (segundos)")}</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={0}
-                step="0.1"
-                inputMode="decimal"
-                placeholder={String(eff.throttleMs / 1000)}
-                value={form.throttle_s}
-                onChange={(e) => set({ throttle_s: e.target.value })}
-                disabled={!canWrite}
-                aria-label={t("Intervalo mínimo entre envios em segundos")}
-                className="w-24"
-              />
-              <span className="text-sm text-muted-foreground">{t("+ variação de até")}</span>
-              <Input
-                type="number"
-                min={0}
-                step="0.1"
-                inputMode="decimal"
-                placeholder={String(eff.jitterMaxMs / 1000)}
-                value={form.jitter_s}
-                onChange={(e) => set({ jitter_s: e.target.value })}
-                disabled={!canWrite}
-                aria-label={t("Variação aleatória máxima em segundos")}
-                className="w-24"
-              />
-              <span className="text-sm text-muted-foreground">s</span>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Intervalo mínimo entre mensagens do mesmo número, mais uma variação aleatória — ritmo cravado parece robô para o WhatsApp.",
-              )}
-            </p>
-          </fieldset>
+          {!semRiscoDeBan && (
+            <fieldset className="flex flex-col gap-2">
+              <Label>{t("Ritmo entre envios (segundos)")}</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  inputMode="decimal"
+                  placeholder={String(eff.throttleMs / 1000)}
+                  value={form.throttle_s}
+                  onChange={(e) => set({ throttle_s: e.target.value })}
+                  disabled={!canWrite}
+                  aria-label={t("Intervalo mínimo entre envios em segundos")}
+                  className="w-24"
+                />
+                <span className="text-sm text-muted-foreground">{t("+ variação de até")}</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  inputMode="decimal"
+                  placeholder={String(eff.jitterMaxMs / 1000)}
+                  value={form.jitter_s}
+                  onChange={(e) => set({ jitter_s: e.target.value })}
+                  disabled={!canWrite}
+                  aria-label={t("Variação aleatória máxima em segundos")}
+                  className="w-24"
+                />
+                <span className="text-sm text-muted-foreground">s</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Intervalo mínimo entre mensagens do mesmo número, mais uma variação aleatória — ritmo cravado parece robô para o WhatsApp.",
+                )}
+              </p>
+            </fieldset>
+          )}
 
           <fieldset className="flex flex-col gap-2">
             <Label>{t("Atraso humano antes da primeira resposta (ms)")}</Label>
@@ -512,26 +524,28 @@ export function AntiBanSheet({ item, canWrite, onClose }: Props) {
             </p>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-2">
-            <Label>{t("Teto diário de envios")}</Label>
-            <Input
-              type="number"
-              min={item.bounds.daily_limit.min}
-              max={item.bounds.daily_limit.max}
-              inputMode="numeric"
-              placeholder={t("sem teto definido")}
-              value={form.daily_message_limit}
-              onChange={(e) => set({ daily_message_limit: e.target.value })}
-              disabled={!canWrite}
-              aria-label={t("Teto diário de mensagens")}
-              className="w-32"
-            />
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Máximo de mensagens que este número envia por dia. Números novos também respeitam o aquecimento automático abaixo, o que for menor.",
-              )}
-            </p>
-          </fieldset>
+          {!semRiscoDeBan && (
+            <fieldset className="flex flex-col gap-2">
+              <Label>{t("Teto diário de envios")}</Label>
+              <Input
+                type="number"
+                min={item.bounds.daily_limit.min}
+                max={item.bounds.daily_limit.max}
+                inputMode="numeric"
+                placeholder={t("sem teto definido")}
+                value={form.daily_message_limit}
+                onChange={(e) => set({ daily_message_limit: e.target.value })}
+                disabled={!canWrite}
+                aria-label={t("Teto diário de mensagens")}
+                className="w-32"
+              />
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Máximo de mensagens que este número envia por dia. Números novos também respeitam o aquecimento automático abaixo, o que for menor.",
+                )}
+              </p>
+            </fieldset>
+          )}
 
           <fieldset className="flex flex-col gap-2">
             <Label>{t("Fuso horário da janela")}</Label>

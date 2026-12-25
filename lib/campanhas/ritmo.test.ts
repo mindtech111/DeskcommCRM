@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { horaLocal, podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
+import { horaLocal, podeMandarAgora, type RitmoDaCampanha } from "./ritmo";
 
 const FUSO = "America/Sao_Paulo";
 /** 10h em São Paulo (UTC-3). */
@@ -95,15 +95,5 @@ describe("ritmo próprio da campanha", () => {
     );
     expect(r.pode).toBe(false);
     if (!r.pode) expect(r.motivo).toBe("teto_diario");
-  });
-
-  it("espera não é falha: cada motivo devolve um horário para tentar de novo", () => {
-    const agora = DEZ_DA_MANHA;
-    expect(proximaTentativa({ pode: true }, agora)).toBeNull();
-    const intervalo = proximaTentativa({ pode: false, motivo: "intervalo", detalhe: "" }, agora)!;
-    const janela = proximaTentativa({ pode: false, motivo: "fora_da_janela", detalhe: "" }, agora)!;
-    expect(intervalo.getTime()).toBeGreaterThan(agora.getTime());
-    // Quem espera a janela não precisa ser reconsultado de minuto em minuto.
-    expect(janela.getTime()).toBeGreaterThan(intervalo.getTime());
   });
 });
