@@ -26,6 +26,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { DEFAULT_CHANNEL_PROVIDER, getAdapter, type ChannelProvider } from "@/lib/channels";
 import { logger } from "@/lib/logger";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
 import { autorizaCron } from "@/lib/auth/cron-auth";
@@ -202,9 +203,10 @@ async function handle(req: NextRequest): Promise<Response> {
       // de acumular um arquivo órfão por refresh (7 dias × N contatos viraria
       // lixo pago no bucket).
       const path = `${c.organization_id}/avatars/${c.id}.jpg`;
-      const { error: upErr } = await admin.storage
-        .from("whatsapp-media")
-        .upload(path, buf, { contentType: "image/jpeg", upsert: true });
+      const { error: upErr } = await getWhatsappMediaStorage(admin).upload(path, buf, {
+        contentType: "image/jpeg",
+        upsert: true,
+      });
       if (upErr) {
         await carimbar(null);
         falhas++;

@@ -26,10 +26,10 @@ import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
-  BUCKET_DAS_MIDIAS,
   MAXIMO_DE_MIDIAS,
   TAMANHO_MAXIMO_DA_MIDIA,
   extensaoDe,
@@ -114,9 +114,11 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
 
   const caminho = `${prefixoDoTemplate(org.orgId, id)}${randomUUID()}.${extensaoDe(tipo)}`;
   const admin = createAdminClient();
-  const { error: erroUp } = await admin.storage
-    .from(BUCKET_DAS_MIDIAS)
-    .upload(caminho, bytes, { contentType: tipo, upsert: false });
+  const mediaStorage = getWhatsappMediaStorage(admin);
+  const { error: erroUp } = await mediaStorage.upload(caminho, bytes, {
+    contentType: tipo,
+    upsert: false,
+  });
   if (erroUp) {
     logger.error("[message-templates/midias] upload falhou", { detalhe: erroUp.message, requestId });
     return fail("internal_error", "Erro ao subir a imagem.", 500, { requestId });
@@ -137,7 +139,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (erroGrava || !gravada) {
     // RLS recusou o write (outro aba apagou, ou papel insuficiente). O arquivo
     // já subiu: apagar aqui é o que impede órfão de upload fracassado.
-    const { error: erroRemove } = await admin.storage.from(BUCKET_DAS_MIDIAS).remove([caminho]);
+    const { error: erroRemove } = await mediaStorage.remove([caminho]);
     if (erroRemove) {
       logger.error("[message-templates/midias] falha ao limpar upload", {
         detalhe: erroRemove.message,

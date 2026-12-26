@@ -408,6 +408,18 @@ const schema = z.object({
     .default("false")
     .transform((v) => v === "true"),
 
+  // Storage externo opcional para `whatsapp-media` (Cloudflare R2 / S3)
+  // Padrão `supabase` (zero mudança em instalações existentes). `z.string()`
+  // cru (não `z.enum`) para não derrubar o boot por erro de digitação; quem
+  // normaliza é `getStorageBackend()` em `lib/storage/whatsapp-media.ts`.
+  STORAGE_BACKEND: z.string().optional().default("supabase"),
+  S3_ENDPOINT: z.string().optional().default(""),
+  S3_REGION: z.string().optional().default("auto"),
+  S3_ACCESS_KEY_ID: z.string().optional().default(""),
+  S3_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  S3_WHATSAPP_MEDIA_BUCKET: z.string().optional().default("whatsapp-media"),
+  S3_FORCE_PATH_STYLE: z.string().optional().default("true"),
+
   // Sentry
   SENTRY_DSN: z.string().optional().default(""),
 

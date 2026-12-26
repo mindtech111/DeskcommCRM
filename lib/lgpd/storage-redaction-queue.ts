@@ -7,6 +7,7 @@
  * skipped. Re-runs ignore terminal rows.
  */
 
+import { getWhatsappMediaStorage, WHATSAPP_MEDIA_BUCKET } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 
@@ -63,9 +64,10 @@ export async function drainStorageRedactionQueue(
     const nextAttempts = row.attempts + 1;
 
     try {
-      const { error: removeErr } = await admin.storage
-        .from(row.bucket)
-        .remove([row.object_path]);
+      const { error: removeErr } =
+        row.bucket === WHATSAPP_MEDIA_BUCKET
+          ? await getWhatsappMediaStorage(admin).remove([row.object_path])
+          : await admin.storage.from(row.bucket).remove([row.object_path]);
 
       if (removeErr) {
         // Treat "not found" as deleted (idempotent / object already gone).

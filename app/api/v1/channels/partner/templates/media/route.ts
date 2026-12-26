@@ -31,6 +31,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { extensaoDe, farejarTipo, pareceSvg } from "@/lib/branding/logo-arquivo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -103,17 +104,20 @@ export async function POST(req: NextRequest): Promise<Response> {
   const caminho = `${org.orgId}/templates/${randomUUID()}.${ext}`;
   const admin = createAdminClient();
 
-  const { error: erroUp } = await admin.storage
-    .from("whatsapp-media")
-    .upload(caminho, Buffer.from(bytes), { contentType: tipoReal, upsert: false });
+  const mediaStorage = getWhatsappMediaStorage(admin);
+  const { error: erroUp } = await mediaStorage.upload(caminho, Buffer.from(bytes), {
+    contentType: tipoReal,
+    upsert: false,
+  });
   if (erroUp) {
     logger.error("[partner/templates/media] upload falhou", { detail: erroUp.message, requestId });
     return fail("internal_error", "Erro ao subir a imagem.", 500, { requestId });
   }
 
-  const { data: assinada, error: erroUrl } = await admin.storage
-    .from("whatsapp-media")
-    .createSignedUrl(caminho, VALIDADE_SEGUNDOS);
+  const { data: assinada, error: erroUrl } = await mediaStorage.createSignedUrl(
+    caminho,
+    VALIDADE_SEGUNDOS,
+  );
   if (erroUrl || !assinada?.signedUrl) {
     logger.error("[partner/templates/media] assinatura falhou", {
       detail: erroUrl?.message ?? "sem url",

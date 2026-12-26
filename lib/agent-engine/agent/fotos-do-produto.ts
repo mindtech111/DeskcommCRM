@@ -15,6 +15,7 @@
  * arquivo em vez de encher a cota de Storage do cliente com duplicatas.
  */
 import { BUCKET_DAS_FOTOS, fotoPertenceAoProduto, mimeDaFoto } from '@/lib/catalogo/fotos';
+import { getWhatsappMediaStorage, isS3WhatsappMediaEnabled } from '@/lib/storage/whatsapp-media';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import type { Queryable } from '../queue/queue';
@@ -75,8 +76,30 @@ interface Log {
 
 export function copiarFotoNoStorage(log: Log): CopiarFoto {
   return async (origem, destino) => {
-    const { error } = await createAdminClient()
-      .storage.from(BUCKET_DAS_FOTOS)
+    const admin = createAdminClient();
+    if (isS3WhatsappMediaEnabled()) {
+      const { data: blob, error: dlErr } = await admin.storage.from(BUCKET_DAS_FOTOS).download(origem);
+      if (dlErr || !blob) {
+        log.warn('foto do catálogo não baixada para cópia S3', {
+          detalhe: (dlErr?.message ?? 'no_data').slice(0, 120),
+        });
+        return false;
+      }
+      const bytes = Buffer.from(await blob.arrayBuffer());
+      const { error: upErr } = await getWhatsappMediaStorage(admin).upload(destino, bytes, {
+        contentType: mimeDaFoto(origem),
+        upsert: false,
+      });
+      if (!upErr) return true;
+      if (/already exists/i.test(upErr.message) || upErr.statusCode === '409') {
+        return true;
+      }
+      log.warn('foto do catálogo não copiada para a conversa (S3)', { detalhe: upErr.message.slice(0, 120) });
+      return false;
+    }
+
+    const { error } = await admin.storage
+      .from(BUCKET_DAS_FOTOS)
       .copy(origem, destino, { destinationBucket: BUCKET_DA_CONVERSA });
     if (!error) return true;
     // Já copiada antes para esta conversa: o arquivo que precisamos está lá.
