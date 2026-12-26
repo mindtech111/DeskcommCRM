@@ -125,3 +125,36 @@ export function verifyInboundSignature(rawBody: string, header: string | null, s
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
+
+/**
+ * Compara dois segredos em tempo constante. Tamanhos diferentes = false, sem
+ * lançar (`timingSafeEqual` exige buffers do mesmo tamanho).
+ */
+function segredosIguais(recebido: string, esperado: string): boolean {
+  const a = Buffer.from(recebido, "utf8");
+  const b = Buffer.from(esperado, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** Cabeçalho de token fixo aceito no lugar da assinatura HMAC. */
+export const HEADER_TOKEN_FIXO_DE_ENTRADA = "x-webhook-token";
+
+/**
+ * Token fixo no lugar do HMAC, para quem integra e não consegue assinar o corpo
+ * (ex.: uma ação "HTTP request" de ferramenta de e-mail). Aceita
+ * `X-Webhook-Token: <secret>` ou `Authorization: Bearer <secret>` e compara com
+ * o MESMO segredo da fonte, em tempo constante. Não substitui a assinatura:
+ * quem já assina com `X-Deskcomm-Signature` continua igual.
+ */
+export function verifyInboundFixedToken(
+  tokenHeader: string | null,
+  authorizationHeader: string | null,
+  secret: string,
+): boolean {
+  if (tokenHeader !== null && segredosIguais(tokenHeader, secret)) return true;
+  const bearer =
+    authorizationHeader === null ? null : /^Bearer\s+(.+)$/i.exec(authorizationHeader.trim());
+  if (bearer?.[1] !== undefined && segredosIguais(bearer[1], secret)) return true;
+  return false;
+}

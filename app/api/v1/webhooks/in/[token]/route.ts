@@ -21,7 +21,13 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { classificarLeadInicial, type ResultadoClassificacaoInicial } from "@/lib/leads/classificacao-inicial";
 import type { CreateLeadInput } from "@/lib/schemas";
-import { mapInboundPayload, verifyInboundSignature, type FieldMap } from "@/lib/webhooks/inbound";
+import {
+  HEADER_TOKEN_FIXO_DE_ENTRADA,
+  mapInboundPayload,
+  verifyInboundFixedToken,
+  verifyInboundSignature,
+  type FieldMap,
+} from "@/lib/webhooks/inbound";
 import {
   cardAbertoDoContato,
   etiquetasDoEnvio,
@@ -243,7 +249,17 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         requestId,
       });
       recusa = "assinatura_indecifravel";
-    } else if (!verifyInboundSignature(rawBody, sigHeader, sourceSecret)) {
+    } else if (
+      // Além do HMAC, a fonte com segredo aceita o próprio segredo como token
+      // fixo (`X-Webhook-Token` ou `Authorization: Bearer`). Sem nenhum dos
+      // dois conferindo, a recusa é a mesma de sempre: 401.
+      !verifyInboundSignature(rawBody, sigHeader, sourceSecret) &&
+      !verifyInboundFixedToken(
+        req.headers.get(HEADER_TOKEN_FIXO_DE_ENTRADA),
+        req.headers.get("authorization"),
+        sourceSecret,
+      )
+    ) {
       recusa = "assinatura_invalida";
     }
   }
@@ -268,7 +284,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
   const headersJson: Record<string, string> = {};
   req.headers.forEach((value, key) => {
     const k = key.toLowerCase();
-    if (k.startsWith("authorization") || k === "cookie") return;
+    // O token fixo é o próprio segredo da fonte: não fica gravado no log.
+    if (k.startsWith("authorization") || k === "cookie" || k === HEADER_TOKEN_FIXO_DE_ENTRADA) return;
     headersJson[key] = value;
   });
   await admin.from("webhook_events_log").insert({
