@@ -13,15 +13,15 @@
  * mais cara de errar.
  */
 import { logger } from "@/lib/logger";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { BUCKET_DAS_MIDIAS } from "@/lib/templates/midias";
 
 export async function apagarMidiasDoTemplate(
   caminhos: readonly string[],
   requestId: string,
 ): Promise<void> {
   if (caminhos.length === 0) return;
-  const { error } = await createAdminClient().storage.from(BUCKET_DAS_MIDIAS).remove([...caminhos]);
+  const { error } = await getWhatsappMediaStorage(createAdminClient()).remove([...caminhos]);
   if (error) {
     logger.error("[message-templates] falha ao apagar imagem do template", {
       detalhe: error.message,

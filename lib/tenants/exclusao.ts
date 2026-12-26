@@ -76,6 +76,7 @@ import {
 } from "@/lib/channels/desligar-da-organizacao";
 import { sincronizar } from "@/lib/cobranca/sincronizar";
 import { logger } from "@/lib/logger";
+import { getWhatsappMediaStorage, isS3WhatsappMediaEnabled } from "@/lib/storage/whatsapp-media";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
 import { desligarSessaoDeVozNoTransporte } from "@/lib/voice/desparear";
 import { getWacallsClient } from "@/lib/wacalls/client";
@@ -293,6 +294,37 @@ async function limparArquivos(
     if (pagina.length < PAGINA_DO_INVENTARIO) break;
     cursor = pagina[pagina.length - 1]!;
   }
+
+  // Quando `whatsapp-media` está em S3/R2, `fn_arquivos_da_organizacao` só vê
+  // `storage.objects` do Supabase: varremos também o prefixo `<org>/` no S3.
+  if (isS3WhatsappMediaEnabled()) {
+    const mediaStorage = getWhatsappMediaStorage(admin);
+    let continuationToken: string | undefined;
+    for (;;) {
+      const listed = await mediaStorage.listByPrefix(`${orgId}/`, {
+        continuationToken,
+        maxKeys: PAGINA_DO_INVENTARIO,
+      });
+      if (listed.error) {
+        logger.warn("[exclusao] inventário S3 de whatsapp-media falhou", {
+          organization_id: orgId,
+          erro: listed.error.message,
+        });
+        falhas += 1;
+        break;
+      }
+      encontrados += listed.keys.length;
+      for (let i = 0; i < listed.keys.length; i += LOTE_DO_STORAGE) {
+        const lote = listed.keys.slice(i, i + LOTE_DO_STORAGE);
+        const { error: remErr } = await mediaStorage.remove(lote);
+        if (remErr) falhas += lote.length;
+        else removidos += lote.length;
+      }
+      if (!listed.nextContinuationToken) break;
+      continuationToken = listed.nextContinuationToken;
+    }
+  }
+
   return { encontrados, removidos, falhas };
 }
 

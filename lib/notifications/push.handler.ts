@@ -1,6 +1,7 @@
 import type { EventHandler, EventRow, HandlerResult } from "@/lib/event-log/dispatcher";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { canalDoEventoDesativado } from "@/lib/channels/desativado";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { montarPayloadDeInbound, truncar } from "./push_payload";
 import { enviarPushAoUsuario, enviarPushAQuemVeAConversa, enviarPushDaOrg } from "./web_push";
@@ -70,9 +71,10 @@ async function handleInbound(row: EventRow): Promise<HandlerResult> {
     const rotulo = rotuloDoContato(c);
     contactName = rotulo === SEM_NOME ? null : rotulo;
     if (c?.avatar_storage_path && !c.is_anonymized) {
-      const { data: signed } = await admin.storage
-        .from("whatsapp-media")
-        .createSignedUrl(c.avatar_storage_path, 300);
+      const { data: signed } = await getWhatsappMediaStorage(admin).createSignedUrl(
+        c.avatar_storage_path,
+        300,
+      );
       icon = signed?.signedUrl ?? null;
     }
   }

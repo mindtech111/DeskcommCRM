@@ -20,10 +20,10 @@ import { type NextRequest } from "next/server";
 import { fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { getWhatsappMediaStorage } from "@/lib/storage/whatsapp-media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
-  BUCKET_DAS_MIDIAS,
   mimeDaMidia,
   midiaPertenceAoTemplate,
   type MidiaDeTemplate,
@@ -66,9 +66,9 @@ export async function GET(_req: NextRequest, { params }: RouteParams): Promise<R
     return fail("not_found", t("Imagem não encontrada."), 404, { requestId });
   }
 
-  const { data: objeto, error: erroBaixa } = await createAdminClient()
-    .storage.from(BUCKET_DAS_MIDIAS)
-    .download(midia.storage_path);
+  const { data: objeto, error: erroBaixa } = await getWhatsappMediaStorage(
+    createAdminClient(),
+  ).download(midia.storage_path);
   if (erroBaixa || !objeto) {
     return fail("not_found", t("Imagem não encontrada."), 404, { requestId });
   }
