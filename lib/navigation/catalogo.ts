@@ -190,6 +190,14 @@ export const NAV_CATALOG = [
     contador: "fila",
   },
   {
+    href: "/app/suporte",
+    label: "Suporte",
+    description: "Tickets de suporte in-app e por e-mail com respostas integradas via Resend.",
+    icon: "Lifebuoy",
+    group: "atendimento",
+    sidebar: true,
+  },
+  {
     href: "/app/radar",
     label: "Radar",
     description: "Quem esfriou e ainda está aberto — o que corre risco de morrer sem resposta.",
