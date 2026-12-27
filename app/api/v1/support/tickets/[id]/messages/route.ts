@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { valorDaInstalacao } from "@/lib/instalacao/config";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -129,7 +130,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     resendApiKey = await decryptWebhookSecret(admin, String(inbox.resend_api_key_encrypted));
   }
   if (!resendApiKey) {
-    resendApiKey = process.env.RESEND_API_KEY?.trim() || null;
+    resendApiKey = (await valorDaInstalacao("RESEND_API_KEY")).valor?.trim() || null;
   }
   if (!resendApiKey) {
     return fail(

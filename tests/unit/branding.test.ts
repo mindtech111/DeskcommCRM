@@ -841,6 +841,11 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "api.resend.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint oficial da API REST do Resend (`POST /emails`, em `lib/support/resend.ts`): é o DESTINO do request que envia a resposta de um ticket de suporte, com a API key da caixa de entrada ou da instalação e os cabeçalhos RFC 5322 de threading (Message-ID, In-Reply-To, References). O destino pertence ao fornecedor e não à instalação do CRM.",
+  },
   "chatgpt.com": {
     categoria: "CONSOLE",
     motivo:

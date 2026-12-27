@@ -818,6 +818,10 @@ export interface ExportPayload {
    * (jsonb) descrevem o titular por máquina. Redigidos na cascata; entregues
    * no acesso. Org + contato.
    */
+  /** Helpdesk (migration 0708): tickets de suporte do titular, redigidos na cascata. */
+  support_tickets?: Array<Record<string, unknown>>;
+  /** Helpdesk (migration 0708): mensagens dos tickets de suporte do titular. */
+  support_ticket_messages?: Array<Record<string, unknown>>;
   lead_state?: Array<{
     id: string;
     next_action: string | null;
@@ -2238,6 +2242,76 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Helpdesk (migration 0708) — tickets do titular por contact_id, ou, quando o
+  // ticket ficou sem contato, pelo e-mail de quem pediu; e as mensagens desses
+  // tickets. A cascata redige os dois, então o acesso (Art. 18 II) os entrega.
+  const support_tickets: Array<Record<string, unknown>> = [];
+  const support_ticket_messages: Array<Record<string, unknown>> = [];
+  if (contactId) {
+    const emailDoTitular =
+      typeof contact?.email === "string" && contact.email.trim() !== ""
+        ? contact.email.trim().toLowerCase()
+        : null;
+    const colunasDoTicket =
+      "id, ticket_number, subject, status, priority, category, source, requester_email, requester_name, tags, metadata, created_at, last_message_at, resolved_at";
+    const { data: ticketsDoContato, error: erroTickets } = await admin
+      .from("support_tickets")
+      .select(colunasDoTicket)
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (erroTickets) {
+      logger.warn("[lgpd-export-worker] support tickets load failed", {
+        request_id: requestId,
+        error: erroTickets.message,
+      });
+    } else if (ticketsDoContato) {
+      conferirTeto("support_tickets", ticketsDoContato, 500);
+      support_tickets.push(...(ticketsDoContato as Array<Record<string, unknown>>));
+    }
+    if (emailDoTitular) {
+      const { data: ticketsSemContato, error: erroSemContato } = await admin
+        .from("support_tickets")
+        .select(colunasDoTicket)
+        .eq("organization_id", organizationId)
+        .is("contact_id", null)
+        .ilike("requester_email", emailDoTitular.replace(/[\\%_]/g, "\\$&"))
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (erroSemContato) {
+        logger.warn("[lgpd-export-worker] support tickets by email load failed", {
+          request_id: requestId,
+          error: erroSemContato.message,
+        });
+      } else if (ticketsSemContato) {
+        support_tickets.push(...(ticketsSemContato as Array<Record<string, unknown>>));
+      }
+    }
+    const idsDeTickets = support_tickets
+      .map((t) => t.id)
+      .filter((id): id is string => typeof id === "string");
+    for (let i = 0; i < idsDeTickets.length; i += 100) {
+      const { data: mensagens, error: erroMensagens } = await admin
+        .from("support_ticket_messages")
+        .select(
+          "id, ticket_id, direction, sender_type, sender_name, sender_email, subject, body_text, created_at",
+        )
+        .eq("organization_id", organizationId)
+        .in("ticket_id", idsDeTickets.slice(i, i + 100))
+        .order("created_at", { ascending: true })
+        .limit(500);
+      if (erroMensagens) {
+        logger.warn("[lgpd-export-worker] support ticket messages load failed", {
+          request_id: requestId,
+          error: erroMensagens.message,
+        });
+        break;
+      }
+      if (mensagens) support_ticket_messages.push(...(mensagens as Array<Record<string, unknown>>));
+    }
+  }
+
   return {
     request_id: requestId,
     organization_id: organizationId,
@@ -2294,6 +2368,8 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ai_agent_runs,
     lead_state,
     b2b,
+    support_tickets,
+    support_ticket_messages,
   };
 }
 

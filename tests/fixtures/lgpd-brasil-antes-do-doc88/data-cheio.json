@@ -45,5 +45,7 @@
   "contact_field_proposals": [],
   "lead_notes": [],
   "ai_agent_runs": [],
-  "lead_state": []
+  "lead_state": [],
+  "support_tickets": [],
+  "support_ticket_messages": []
 }

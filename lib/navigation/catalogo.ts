@@ -195,7 +195,11 @@ export const NAV_CATALOG = [
     description: "Tickets de suporte in-app e por e-mail com respostas integradas via Resend.",
     icon: "Lifebuoy",
     group: "atendimento",
-    sidebar: true,
+    // Fora do sidebar: o menu já está no limite medido (tests/e2e/navegacao.spec.ts,
+    // 900px sem scroll) e Atendimento não tem hub. Com Suporte no menu o e2e
+    // reprova por scroll. A tela segue alcançável pelo ⌘K (que lista todo
+    // destino visível) e pela URL /app/suporte. Volta ao menu quando o grupo
+    // ganhar um hub, como CRM, IA e Análise.
   },
   {
     href: "/app/radar",

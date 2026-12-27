@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { copyToClipboard } from "@/lib/clipboard";
+import { HEADER_ASSINATURA_DE_ENTRADA } from "@/lib/webhooks/assinatura";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -58,7 +60,7 @@ export function InboxesDialog({
   const [isActive, setIsActive] = useState(true);
 
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://crm.mindtech.one";
+    typeof window !== "undefined" ? window.location.origin : "";
 
   function startCreate() {
     setEditing(null);
@@ -90,12 +92,12 @@ export function InboxesDialog({
   }
 
   async function copyText(key: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       setCopiedKey(key);
       toast.success("Copiado para a área de transferência.");
       setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
+    } else {
       toast.error("Não foi possível copiar.");
     }
   }
@@ -222,11 +224,11 @@ export function InboxesDialog({
             </div>
             <p className="mb-2 text-xs opacity-90">
               {t("Guarde este segredo agora para assinar o header")}{" "}
-              <code className="rounded bg-black/10 px-1 py-0.5">X-Deskcomm-Signature</code>{" "}
+              <code className="rounded-md bg-black/10 px-1 py-0.5">{HEADER_ASSINATURA_DE_ENTRADA}</code>{" "}
               {t("(HMAC-SHA256). Ele não será mostrado novamente.")}
             </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs border">
+              <code className="flex-1 overflow-x-auto rounded-md bg-background px-2 py-1 font-mono text-xs border">
                 {revealedSecret.secret}
               </code>
               <Button
@@ -322,7 +324,7 @@ export function InboxesDialog({
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-input"
+                className="h-4 w-4 rounded-md border-input"
               />
               <span>Caixa de entrada ativa (aceitando novos tickets)</span>
             </label>
@@ -417,7 +419,7 @@ export function InboxesDialog({
                           URL de Intake (POST)
                         </span>
                         <div className="flex items-center gap-2">
-                          <code className="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
+                          <code className="flex-1 truncate rounded-md bg-muted px-2 py-1 font-mono text-xs">
                             {intakeUrl}
                           </code>
                           <Button

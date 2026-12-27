@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { copyToClipboard } from "@/lib/clipboard";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -71,9 +73,9 @@ function priorityBadgeClass(priority: SupportTicketPriority): string {
   }
 }
 
-function formatDateTime(iso: string): string {
+function formatDateTime(iso: string, tagDoIdioma: string): string {
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
+    return new Intl.DateTimeFormat(tagDoIdioma, {
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
@@ -86,6 +88,7 @@ function formatDateTime(iso: string): string {
 
 export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteClientProps) {
   const t = useT();
+  const tagDoIdioma = useTagDeIdioma();
   const [inboxes, setInboxes] = useState<SupportInboxSummary[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [counts, setCounts] = useState<SupportStatusCounts>({
@@ -479,7 +482,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                         <span className="font-mono font-medium text-foreground">
                           #{ticket.ticket_number}
                         </span>
-                        <span>{formatDateTime(ticket.last_message_at)}</span>
+                        <span>{formatDateTime(ticket.last_message_at, tagDoIdioma)}</span>
                       </div>
                       <p className="mt-1 line-clamp-1 text-sm font-medium">{ticket.subject}</p>
                       <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
@@ -534,7 +537,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                   <span>·</span>
                   <span>Origem: {SOURCE_LABELS_PT[selectedTicket.source]}</span>
                   <span>·</span>
-                  <span>Aberto em {formatDateTime(selectedTicket.created_at)}</span>
+                  <span>Aberto em {formatDateTime(selectedTicket.created_at, tagDoIdioma)}</span>
                 </div>
               </div>
 
@@ -592,7 +595,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                             )}
                           </div>
                           <span className="text-muted-foreground">
-                            {formatDateTime(msg.created_at)}
+                            {formatDateTime(msg.created_at, tagDoIdioma)}
                           </span>
                         </div>
                         <div className="whitespace-pre-wrap break-words leading-relaxed">
@@ -676,7 +679,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                           type="checkbox"
                           checked={setWaitingCustomer}
                           onChange={(e) => setSetWaitingCustomer(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-input"
+                          className="h-3.5 w-3.5 rounded-md border-input"
                         />
                         <span>{t("Alterar status para Aguardando cliente")}</span>
                       </label>
@@ -724,10 +727,10 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                   <button
                     type="button"
                     onClick={async () => {
-                      await navigator.clipboard.writeText(selectedTicket.requester_email);
+                      await copyToClipboard(selectedTicket.requester_email);
                       toast.success("E-mail copiado.");
                     }}
-                    className="rounded p-0.5 hover:bg-muted"
+                    className="rounded-md p-0.5 hover:bg-muted"
                     title="Copiar e-mail"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -742,7 +745,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                 </h3>
 
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground" htmlFor="ticket-status">
+                  <label className="block text-xs text-muted-foreground" htmlFor="ticket-status">
                     Status
                   </label>
                   <select
@@ -763,7 +766,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground" htmlFor="ticket-priority">
+                  <label className="block text-xs text-muted-foreground" htmlFor="ticket-priority">
                     Prioridade
                   </label>
                   <select
@@ -784,7 +787,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground" htmlFor="ticket-category">
+                  <label className="block text-xs text-muted-foreground" htmlFor="ticket-category">
                     Categoria
                   </label>
                   <Input
@@ -851,7 +854,7 @@ export function SuporteClient({ podeResponder, podeGerenciarInboxes }: SuporteCl
                       <button
                         type="button"
                         onClick={async () => {
-                          await navigator.clipboard.writeText(
+                          await copyToClipboard(
                             JSON.stringify(diagnosticsInfo.diagnostics, null, 2),
                           );
                           toast.success("Diagnóstico copiado.");

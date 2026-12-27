@@ -40,7 +40,10 @@ export async function upsertSupportContact(
         .from("contacts")
         .update({
           name: input.name.trim(),
-          display_name: existing.display_name || input.name.trim(),
+          // Mantém o display_name já gravado (inclusive um pushName técnico, que
+          // `nomeDoContato`/`rotuloDoContato` descartam só na EXIBIÇÃO); só
+          // preenche com o nome informado quando ele está vazio.
+          display_name: existing.display_name?.trim() ? existing.display_name : input.name.trim(),
           last_activity_at: new Date().toISOString(),
         })
         .eq("id", existing.id)
@@ -62,7 +65,6 @@ export async function upsertSupportContact(
     .insert({
       organization_id: input.organizationId,
       email: normalized,
-      email_normalized: normalized,
       name: cleanName,
       display_name: cleanName || normalized,
       source: contactSource,

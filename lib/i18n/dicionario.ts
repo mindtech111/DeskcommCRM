@@ -16868,6 +16868,8 @@ export const DICIONARIO: Traducoes = {
   "Pediu para não receber mais": { es: "Pidió no recibir más" },
   "Sem classificação ainda": { es: "Sin clasificación todavía" },
   // Helpdesk / Suporte
+  "Suporte": { es: "Soporte" },
+  "Tickets de suporte in-app e por e-mail com respostas integradas via Resend.": { es: "Tickets de soporte in-app y por correo con respuestas integradas vía Resend." },
   "Guarde este segredo agora para assinar o header": { es: "Guarda este secreto ahora para firmar el encabezado" },
   "(HMAC-SHA256). Ele não será mostrado novamente.": { es: "(HMAC-SHA256). No volverá a mostrarse." },
   "(deixe vazio para manter)": { es: "(déjalo vacío para mantenerlo)" },
