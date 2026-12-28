@@ -58,9 +58,7 @@ describe("recarga do inbox pedida pelo realtime", () => {
   beforeEach(() => {
     fakes.get.mockReset();
     fakes.get.mockImplementation(async (url: string) =>
-      url.startsWith("/api/v1/conversations?")
-        ? { data: [], meta: { has_more: false, cursor: null } }
-        : { data: { id: "c1" } },
+      url.startsWith("/api/v1/conversations?") ? { data: [] } : { data: { id: "c1" } },
     );
   });
 
@@ -93,44 +91,5 @@ describe("recarga do inbox pedida pelo realtime", () => {
     expect(lista(), "a busca em voo foi cancelada por uma nova").toBe(2);
     soltar();
     await waitFor(() => expect(lista()).toBe(3));
-  });
-
-  it("lista com quatro páginas recarrega em janelas de 100, não um GET por página", async () => {
-    const qc = montar();
-    await waitFor(() => expect(lista()).toBe(1));
-    const conversa = (n: number) => ({
-      id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-      last_message_at: `2026-12-28T12:00:${String(n).padStart(2, "0")}.000Z`,
-      awaiting_since: null,
-    });
-    const paginas = [0, 1, 2, 3].map((p) => ({
-      data: Array.from({ length: 50 }, (_, i) => conversa(p * 50 + i)),
-      meta: { has_more: p < 3, cursor: `c${p}` },
-    }));
-    qc.setQueryData(["conversations", FILTROS], {
-      pages: paginas,
-      pageParams: [undefined, "c0", "c1", "c2"],
-    });
-    fakes.get.mockImplementation(async (url: string) => {
-      if (!url.startsWith("/api/v1/conversations?")) return { data: { id: "c1" } };
-      const qs = new URL(url, "http://local").searchParams;
-      const limit = Number(qs.get("limit") ?? "50");
-      const cursor = qs.get("cursor");
-      const inicio = cursor ? 100 : 0;
-      const data = Array.from({ length: limit }, (_, i) => conversa(inicio + i));
-      return {
-        data,
-        meta: { has_more: inicio + limit < 200, cursor: `n${inicio + limit}` },
-      };
-    });
-    fakes.onChange!({});
-    await esperar(400);
-    const recargas = fakes.get.mock.calls
-      .map(([u]) => String(u))
-      .filter((u) => u.startsWith("/api/v1/conversations?") && u.includes("limit=100"));
-    expect(recargas.length, "a recarga voltou a pedir uma página de 50 por vez").toBe(2);
-    const cache = qc.getQueryData<{ pages: Array<{ data: unknown[] }> }>(["conversations", FILTROS]);
-    expect(cache?.pages).toHaveLength(4);
-    expect(cache?.pages.every((p) => p.data.length === 50)).toBe(true);
   });
 });

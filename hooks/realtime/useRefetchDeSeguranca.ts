@@ -54,12 +54,6 @@ interface Opts<T> {
   /** De quanto em quanto tempo conferir. */
   intervaloMs?: number;
   enabled?: boolean;
-  /**
-   * Recarga própria da tela. A lista infinita do inbox usa isto para reler as
-   * páginas já carregadas em janelas maiores, em vez de um GET por página.
-   * Sem isto, o refetch padrão do react-query permanece.
-   */
-  recarregar?: () => Promise<unknown>;
 }
 
 /**
@@ -77,7 +71,6 @@ export function useRefetchDeSeguranca<T>({
   ultimaEntrega,
   intervaloMs = 45_000,
   enabled = true,
-  recarregar,
 }: Opts<T>): RefetchDeSeguranca {
   const qc = useQueryClient();
   const [estado, setEstado] = useState<RefetchDeSeguranca>({
@@ -100,8 +93,7 @@ export function useRefetchDeSeguranca<T>({
   const verificar = useCallback(async () => {
     const antes = assinaturaRef.current(qc.getQueryData<T>(queryKey));
 
-    if (recarregar) await recarregar();
-    else await qc.refetchQueries({ queryKey, exact: true });
+    await qc.refetchQueries({ queryKey, exact: true });
 
     const depois = assinaturaRef.current(qc.getQueryData<T>(queryKey));
 
@@ -130,7 +122,7 @@ export function useRefetchDeSeguranca<T>({
     });
     // `ultimaEntrega` é ref (identidade estável): entra na lista por higiene,
     // sem recriar o callback nem reiniciar o intervalo.
-  }, [qc, queryKey, ultimaEntrega, recarregar]);
+  }, [qc, queryKey, ultimaEntrega]);
 
   useEffect(() => {
     if (!enabled) return;

@@ -3,12 +3,14 @@ import { hashKey, useInfiniteQuery, useQueryClient } from "@tanstack/react-query
 import { useCallback, useMemo } from "react";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
-import { agendarRecargaDasConversas, recarregarListasDeConversas } from "@/hooks/inbox/recargaDasConversas";
-import { PAGINA_DA_LISTA, paramsDaListaDeConversas } from "@/hooks/inbox/consultaDaLista";
+import { agendarRecargaDasConversas } from "@/hooks/inbox/recargaDasConversas";
 import { apiClient } from "@/lib/api/client";
 import { FRESCURA_DA_TELA_MS } from "@/lib/query/frescura";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
-import { type ModoDeEtiqueta } from "@/lib/inbox/marcador-da-conversa";
+import {
+  type ModoDeEtiqueta,
+  marcadoresEscolhidos,
+} from "@/lib/inbox/marcador-da-conversa";
 import type { Conversation } from "@/lib/types/messaging";
 import { ehAFila, type ComandoDoBanco } from "@/lib/inbox/comando-da-conversa";
 
@@ -165,7 +167,38 @@ export function useConversationsRealtime(
     staleTime: FRESCURA_DA_TELA_MS,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
-      const qs = paramsDaListaDeConversas(filters, pageParam, PAGINA_DA_LISTA);
+      const qs = new URLSearchParams();
+      // Lista vira `open,pending`; valor único continua saindo como antes.
+      if (filters.status) {
+        const lista: readonly StatusDeConversa[] =
+          typeof filters.status === "string" ? [filters.status] : filters.status;
+        qs.set("status", lista.join(","));
+      }
+      // O `qs.set` é metade do trabalho, e é a metade que o typecheck NÃO pega:
+      // com o campo no tipo e sem esta linha, a aba Fila pediria filtro nenhum e
+      // mostraria a lista inteira — parecendo funcionar.
+      if (filters.comando && filters.comando.length > 0) {
+        qs.set("comando", filters.comando.join(","));
+      }
+      if (filters.exclude_finished) qs.set("exclude_finished", "true");
+      if (filters.assigned_to) qs.set("assigned_to", filters.assigned_to);
+      if (filters.search) qs.set("search", filters.search);
+      if (filters.last_message_since) qs.set("last_message_since", filters.last_message_since);
+      if (filters.last_message_before) qs.set("last_message_before", filters.last_message_before);
+      if (filters.unread) qs.set("unread", "true");
+      if (filters.channel_session_id) qs.set("channel_session_id", filters.channel_session_id);
+      // `append`, e não `set` (#1274): o filtro aceita várias etiquetas e cada
+      // uma viaja como um `tag` repetido — que é o que a rota lê com `getAll`.
+      for (const marcador of marcadoresEscolhidos(
+        typeof filters.tag === "string" ? [filters.tag] : (filters.tag ?? []),
+      ))
+        qs.append("tag", marcador);
+      // O `modo` só sai quando é `ou`: `e` é o padrão e não precisa viajar, e um
+      // `&modo=e` colado num link de hoje mudaria a URL sem mudar o sentido.
+      if (filters.tagMode === "ou") qs.set("modo", "ou");
+      if (filters.is_group !== undefined) qs.set("is_group", filters.is_group ? "true" : "false");
+      if (pageParam) qs.set("cursor", pageParam);
+      qs.set("limit", "50");
       try {
         return await apiClient.get<ListResponse>(`/api/v1/conversations?${qs.toString()}`);
       } catch (err) {
@@ -253,7 +286,6 @@ export function useConversationsRealtime(
     },
     ultimaEntrega,
     enabled: !!orgId,
-    recarregar: () => recarregarListasDeConversas(qc),
   });
 
   return { ...query, realtimeStatus, seguranca };
