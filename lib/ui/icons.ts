@@ -163,4 +163,6 @@ export {
   ArrowDown,
   Timer,
   Target,
+  // helpdesk / suporte
+  Lifebuoy,
 } from "@phosphor-icons/react/dist/ssr";

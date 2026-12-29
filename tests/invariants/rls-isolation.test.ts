@@ -605,6 +605,28 @@ beforeAll(() => {
           insert into public.painel_metas (organization_id, leads_atendidos_dia)
           values (v_org, 1);
         end if;
+
+        -- 0708: helpdesk. A caixa guarda o token de intake e as credenciais
+        -- cifradas do Resend; o ticket guarda quem pediu (e-mail/nome) e o
+        -- assunto; a mensagem guarda o texto da conversa. Vazar qualquer uma
+        -- entrega ao vizinho os pedidos de suporte e os segredos de entrada.
+        -- Leitura de qualquer membro (agent é o controle positivo).
+        if not exists (select 1 from public.support_inboxes where organization_id = v_org and slug = 'rls-invariant') then
+          insert into public.support_inboxes (organization_id, name, slug, intake_token)
+            values (v_org, 'RLS invariant inbox', 'rls-invariant', 'rls-invariant-token-' || v_org::text);
+        end if;
+        if not exists (select 1 from public.support_tickets where organization_id = v_org and subject = 'RLS invariant ticket') then
+          insert into public.support_tickets (organization_id, inbox_id, ticket_number, subject, requester_email)
+            select v_org, i.id, 1001, 'RLS invariant ticket', 'rls-invariant@invariant.test'
+              from public.support_inboxes i
+             where i.organization_id = v_org and i.slug = 'rls-invariant';
+        end if;
+        if not exists (select 1 from public.support_ticket_messages where organization_id = v_org and body_text = 'RLS invariant message') then
+          insert into public.support_ticket_messages (organization_id, ticket_id, direction, sender_type, body_text)
+            select v_org, t.id, 'inbound', 'customer', 'RLS invariant message'
+              from public.support_tickets t
+             where t.organization_id = v_org and t.subject = 'RLS invariant ticket';
+        end if;
       end loop;
     end
     $seed$;
@@ -790,6 +812,11 @@ export const TABLES = [
   // linha; a ESCRITA exige manager e é a policy de insert/update/delete, mais
   // o piso da rota PUT /api/v1/metrics/painel/metas.
   "painel_metas",
+  // migration 0708 — helpdesk: caixas de entrada, tickets e mensagens.
+  // Leitura org-scoped sem gate de papel (o agent semeado lê a própria linha).
+  "support_inboxes",
+  "support_tickets",
+  "support_ticket_messages",
   // ⚠️ `cobranca_assinaturas` (migration 0583) NÃO entra nesta lista, pelo mesmo
   // motivo de `webhook_lead_captures`: a leitura é só do `admin` e o usuário
   // semeado aqui é `agent`, então o controle positivo falharia por ACERTO. A

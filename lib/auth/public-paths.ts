@@ -207,6 +207,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   // conferido dentro da rota; GET não remove ninguém. Âncorado com $: um
   // sub-path futuro não nasce público de carona.
   /^\/resumo-ceo\/descadastro$/,
+  // Intake público de tickets de suporte (in-app "Report a problem" e Cloudflare
+  // Email Worker). Auth por intake_token no path + HMAC-SHA256 opcional no header
+  // X-Deskcomm-Signature, verificados dentro da rota. Âncorado num segmento só
+  // para que nenhuma outra rota /api/v1/support/* nasça pública de carona.
+  /^\/api\/v1\/support\/in\/[^/]+$/,
 ];
 
 export function isPublicPath(pathname: string): boolean {

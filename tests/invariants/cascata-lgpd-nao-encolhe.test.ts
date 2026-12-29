@@ -119,6 +119,9 @@ const TABELAS_NA_CASCATA = [
   // `lgpd-cascata-alcanca-quem-guarda-pessoa.test.ts` (FK para `contacts` +
   // coluna de nome-de-PII), e nulificar não perde nada operacional.
   "channel_session_groups",
+  // migration 0708 — helpdesk: tickets e mensagens do titular anonimizado.
+  "support_tickets",
+  "support_ticket_messages",
 ] as const;
 
 /**

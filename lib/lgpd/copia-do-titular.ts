@@ -126,6 +126,8 @@ export const O_QUE_FICA = {
     "o que a IA fez na conversa com ele e quando: o nome de cada ação, sem o que ela digitou (#1965, revisto no doc 110, 1A)",
   lead_state: "o próximo passo e a qualificação dele, por máquina (LGPD art. 20)",
   b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas e as linhas de planilha sobre ele",
+  support_tickets: "os tickets de suporte que ele abriu: assunto, status e dados de quem pediu",
+  support_ticket_messages: "as mensagens dos tickets de suporte dele, inclusive as respostas enviadas",
   reply_drafts: "as respostas sugeridas a ele e a revisão (o PDF já entrega)",
 } as const;
 

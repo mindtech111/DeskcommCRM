@@ -236,6 +236,12 @@ const DECISOES: Record<string, Decisao> = {
     caminho: "cascata",
     razao: "0482 (grupos na inbox, #1647): subject é o NOME do grupo e vira null; contact_id aponta para o placeholder do grupo (contacts.kind = 'whatsapp_group'), e número, conversa e liga/desliga ficam. O que o TITULAR escreveu em grupo é redigido pelo gatilho fn_redigir_conversas_ao_anonimizar, em messages.",
   },
+  support_tickets: {
+    decidida: "redigir",
+    caminho: "cascata",
+    razao:
+      "0708 (helpdesk): requester_email/requester_name identificam quem pediu suporte e subject é texto livre do titular; a cascata troca o assunto por '[anonimizado]', o e-mail por um endereço .invalid e zera nome, metadata e tags — e redige antes as mensagens do ticket (support_ticket_messages: corpo, HTML, assunto, remetente quando é o cliente, metadata). Número, status, prioridade, origem e datas ficam: são a operação do atendimento.",
+  },
   // ── redigir pela virada de is_anonymized (gatilho) ────────────────────────
   ai_reply_drafts: {
     decidida: "redigir",

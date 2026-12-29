@@ -5946,7 +5946,6 @@ export const DICIONARIO: Traducoes = {
   "A automação nasce pausada. Revise e ligue quando estiver pronta.": {
     es: "La automatización se crea en pausa. Revísala y actívala cuando esté lista.",
   },
-  "Salvar alterações": { es: "Guardar cambios" },
   "Criar automação": { es: "Crear automatización" },
   // Designer de automações (fase 1): app/app/webhooks/automacoes/[id].
   "Escolha o funil e a etapa": { es: "Elige el embudo y la etapa" },
@@ -16868,6 +16867,31 @@ export const DICIONARIO: Traducoes = {
   "Já recebeu este modelo de mensagem": { es: "Ya recibió esta plantilla de mensaje" },
   "Pediu para não receber mais": { es: "Pidió no recibir más" },
   "Sem classificação ainda": { es: "Sin clasificación todavía" },
+  // Helpdesk / Suporte
+  "Suporte": { es: "Soporte" },
+  "Tickets de suporte in-app e por e-mail com respostas integradas via Resend.": { es: "Tickets de soporte in-app y por correo con respuestas integradas vía Resend." },
+  "Guarde este segredo agora para assinar o header": { es: "Guarda este secreto ahora para firmar el encabezado" },
+  "(HMAC-SHA256). Ele não será mostrado novamente.": { es: "(HMAC-SHA256). No volverá a mostrarse." },
+  "(deixe vazio para manter)": { es: "(déjalo vacío para mantenerlo)" },
+  "Criar caixa de entrada": { es: "Crear buzón de entrada" },
+  "Salvar alterações": { es: "Guardar cambios" },
+  "Nenhuma caixa de entrada configurada ainda. Crie a primeira para obter a URL de intake.": { es: "Aún no hay ningún buzón configurado. Crea el primero para obtener la URL de ingreso." },
+  "Sem Resend": { es: "Sin Resend" },
+  " · Remetente não configurado": { es: " · Remitente no configurado" },
+  "Abra um ticket manualmente para acompanhar e responder por e-mail.": { es: "Abre un ticket manualmente para hacer seguimiento y responder por correo." },
+  "Resumo do problema ou solicitação": { es: "Resumen del problema o solicitud" },
+  "Todas prioridades": { es: "Todas las prioridades" },
+  "Todas caixas": { es: "Todos los buzones" },
+  "Nenhum ticket encontrado neste filtro.": { es: "No se encontraron tickets con este filtro." },
+  "Selecione um ticket para ver a conversa": { es: "Selecciona un ticket para ver la conversación" },
+  "Ou configure uma caixa de entrada para começar a receber tickets in-app e por e-mail.": { es: "O configura un buzón de entrada para empezar a recibir tickets in-app y por correo." },
+  "Carregando histórico...": { es: "Cargando historial..." },
+  "Configure o e-mail remetente e a API Key do Resend nesta caixa para enviar respostas por e-mail.": { es: "Configura el correo remitente y la API Key de Resend en este buzón para enviar respuestas por correo." },
+  "Alterar status para Aguardando cliente": { es: "Cambiar estado a Esperando al cliente" },
+  "Nenhum e-mail será enviado ao cliente.": { es: "No se enviará ningún correo al cliente." },
+  "Nenhum ticket selecionado.": { es: "Ningún ticket seleccionado." },
+  "Sem nome informado": { es: "Sin nombre informado" },
+  "Diagnóstico do App": { es: "Diagnóstico de la App" },
 };
 
 
