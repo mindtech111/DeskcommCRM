@@ -63,6 +63,8 @@ const A_CAMADA_DE_DATA = new Set([
  * Exceções, cada uma com o motivo. SÓ ENCOLHE.
  */
 const FORA_DE_INTERFACE: Record<string, string> = {
+  "lib/agent-engine/agent/triagem-fora-do-horario.ts":
+    "instrução ao modelo, escrita em português como o resto do prompt; nenhuma tela a mostra",
   "app/api/v1/admin/dashboard/kpis/route.ts":
     "monta o texto do aviso no momento em que ele nasce — é conteúdo gravado, não interface",
 

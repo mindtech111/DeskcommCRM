@@ -35,6 +35,10 @@ export async function generateReplyDraft(
     channelId: string;
     boundary?: ServiceBoundary;
     agent?: PublishedAgentConfig;
+    /** Regras só deste rascunho (triagem fora do horário). */
+    turnInstruction?: string;
+    /** Quem chama confere, na volta, se o rascunho é o que ELE pediu. */
+    generationToken?: string;
   },
 ) {
   const agent =
@@ -54,7 +58,7 @@ export async function generateReplyDraft(
   const boundary = input.boundary ?? parseServiceBoundary(observed);
   assertCurrentServiceBoundary(boundary, observed);
   return withServiceBoundary(pool, boundary, async () => {
-    const token = randomUUID();
+    const token = input.generationToken ?? randomUUID();
     const { rows } = await pool.query("select * from fn_reply_begin($1,$2,$3,$4,$5)", [
       input.organizationId,
       input.conversationId,
@@ -99,6 +103,7 @@ export async function generateReplyDraft(
         feedback: JSON.stringify(feedback.map((r) => r.feedback)),
         contactId: input.contactId,
         channelId: input.channelId,
+        ...(input.turnInstruction ? { instrucaoDoTurno: input.turnInstruction } : {}),
         result,
       });
       const body = result.candidates.map((c) => c.body).join("\n\n");

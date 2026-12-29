@@ -2328,6 +2328,23 @@ export const DICIONARIO: Traducoes = {
   "Quando o cliente escrever fora do horário, esta mensagem é enviada na hora — uma vez por cliente por período fechado, e nunca para quem pediu para parar. Deixe em branco para não enviar.": {
     es: "Cuando el cliente escriba fuera del horario, este mensaje se envía al instante — una vez por cliente por período cerrado, y nunca para quien pidió dejar de recibir. Déjelo en blanco para no enviar.",
   },
+  "Acolher com IA fora do horário": { es: "Recibir con IA fuera del horario" },
+  "Vale para o agente em modo assistido. No horário ele só sugere respostas. Fora do horário, responde sozinho: entende o interesse, pergunta a preferência de horário e deixa a conversa como não lida para a equipe. Preço, cobrança, medicação e agendamento ficam para a equipe.": {
+    es: "Vale para el agente en modo asistido. En horario solo sugiere respuestas. Fuera del horario responde solo: entiende el interés, pregunta la preferencia de horario y deja la conversación como no leída para el equipo. Precio, cobro, medicación y citas quedan para el equipo.",
+  },
+  "Apresentação na primeira resposta": { es: "Presentación en la primera respuesta" },
+  "Ex.: Olá! Sou a assistente virtual da clínica. Nossa equipe está fora do horário, mas já posso adiantar seu atendimento.": {
+    es: "Ej.: ¡Hola! Soy la asistente virtual de la clínica. Nuestro equipo está fuera de horario, pero ya puedo adelantar su atención.",
+  },
+  "Diga ao cliente que é um atendimento virtual ou automático.": {
+    es: "Diga al cliente que es una atención virtual o automática.",
+  },
+  "Orientações para fora do horário (opcional)": {
+    es: "Orientaciones para fuera del horario (opcional)",
+  },
+  "Máximo de respostas por cliente a cada período fechado": {
+    es: "Máximo de respuestas por cliente en cada período cerrado",
+  },
   "Funil de destino (opcional)": { es: "Embudo de destino (opcional)" },
   "Sem destino — só escolher o agente": { es: "Sin destino — solo elegir el agente" },
   "Primeira etapa aberta": { es: "Primera etapa abierta" },

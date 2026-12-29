@@ -39,6 +39,8 @@ export interface TurnPreview {
   previous?: LeadCheckpointRow | null;
   notes?: Array<{ headline: string; body: string }>;
   feedback?: string;
+  /** Regras que valem só para ESTE turno (triagem fora do horário). */
+  instrucaoDoTurno?: string;
   /** Null means a scenario, never a synthetic identifier passed to SQL. */
   contactId: string | null;
   channelId: string | null;

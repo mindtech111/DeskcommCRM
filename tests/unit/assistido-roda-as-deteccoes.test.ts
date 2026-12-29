@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   emHandoff: vi.fn(),
   elegibilidade: vi.fn(),
   leadContext: vi.fn(),
+  triagem: vi.fn(),
 }));
 
 vi.mock('@/lib/agent-engine/agent/router-config', () => ({ loadActiveRouter: mocks.router }));
@@ -58,6 +59,10 @@ vi.mock('@/lib/agent-engine/agent/agent-config', async (importOriginal) => ({
   loadConversationAgentConfig: mocks.conversationAgent,
 }));
 vi.mock('@/lib/agent-engine/agent/reply-drafts', () => ({ generateReplyDraft: mocks.draft }));
+vi.mock('@/lib/agent-engine/agent/triagem-fora-do-horario', () => ({
+  atendeForaDoHorario: mocks.triagem,
+  portasDaTriagem: vi.fn(),
+}));
 vi.mock('@/lib/atendimento/fronteira-server', () => ({
   currentExecutionBoundary: () => undefined,
   setExecutionAgentOperation: vi.fn(),
@@ -388,5 +393,55 @@ describe('fiação — a detecção vem ANTES do desvio para o rascunho', () => 
     expect(det, 'o ramo assistido do turno não roda as detecções').toBeGreaterThan(-1);
     expect(rascunho).toBeGreaterThan(det);
     expect(t).toMatch(/job\.kind === 'followup_turn'/);
+  });
+});
+
+describe('modo assistido: a triagem só entra fora do horário e quando ligada', () => {
+  const janelaDeAtendimento = { timezone: 'UTC', start: '08:00', end: '18:00', weekdays: [1, 2, 3, 4, 5] };
+  const triagemForaDoHorario = { apresentacao: 'Assistente virtual', instrucoes: '', maximoDeRespostas: 4 };
+  const NOITE = new Date('2026-10-07T23:00:00Z');
+  const DIA = new Date('2026-10-07T12:00:00Z');
+  async function roda(agente: object, agora: Date, body = 'oi, tudo bem?') {
+    mocks.leadContext.mockResolvedValue(contexto([{ direction: 'inbound', body }]));
+    const p = pool();
+    const config = { ...assistido, ...agente };
+    mocks.byId.mockResolvedValue(config);
+    mocks.bySession.mockResolvedValue(config);
+    mocks.conversationAgent.mockResolvedValue(config);
+    await createInboundTurnHandler({ ...deps, clock: () => agora })(inbound as never, p as never, {
+      workerId: 'w',
+    });
+  }
+  const ligada = { janelaDeAtendimento, triagemForaDoHorario };
+
+  it('fora do horário e ligada: a triagem responde e não se gera outro rascunho', async () => {
+    mocks.triagem.mockResolvedValue({ enviada: true, motivo: 'enviada', temRascunho: true });
+    await roda(ligada, NOITE);
+    expect(mocks.triagem).toHaveBeenCalledTimes(1);
+    expect(mocks.draft).not.toHaveBeenCalled();
+  });
+
+  it('a triagem recusou sem gerar: vira rascunho comum', async () => {
+    mocks.triagem.mockResolvedValue({ enviada: false, motivo: 'teto_de_respostas', temRascunho: false });
+    await roda(ligada, NOITE);
+    expect(mocks.draft).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['dentro do horário', ligada, DIA],
+    ['desligada', { janelaDeAtendimento, triagemForaDoHorario: null }, NOITE],
+    ['sem horário', { janelaDeAtendimento: null, triagemForaDoHorario }, NOITE],
+    ['agente pausado', { ...ligada, pausedAt: '2026-10-07T00:00:00Z' }, NOITE],
+  ])('%s: só rascunho', async (_n, agente, agora) => {
+    await roda(agente, agora);
+    expect(mocks.triagem).not.toHaveBeenCalled();
+    expect(mocks.draft).toHaveBeenCalledTimes(1);
+  });
+
+  it('pedido de parar fora do horário: nem triagem nem rascunho', async () => {
+    await roda(ligada, NOITE, 'SAIR');
+    expect(mocks.passagem).toHaveBeenCalled();
+    expect(mocks.triagem).not.toHaveBeenCalled();
+    expect(mocks.draft).not.toHaveBeenCalled();
   });
 });

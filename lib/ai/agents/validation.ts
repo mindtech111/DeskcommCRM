@@ -12,6 +12,7 @@ import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools/catalog";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 import { IDS_DE_PROVEDOR } from "@/lib/ai/pontos/provedores";
+import { DIZ_QUE_E_VIRTUAL, TETO_DE_RESPOSTAS } from "./triagem-config";
 
 /**
  * Derivado de `lib/ai/pontos/provedores.ts` (a lista única desde a 0127). Como
@@ -42,6 +43,21 @@ const triggerConfigSchema = z
             // campo ao salvar e o aviso nunca liga pela tela. O teto é o mesmo
             // de TAMANHO_MAXIMO_DO_TEXTO em aviso-fora-do-horario.ts.
             notice: z.string().max(1000).nullable().optional(),
+            // Triagem fora do horário: só o agente em modo assistido obedece
+            // (`triagem-fora-do-horario.ts`).
+            after_hours: z
+              .object({
+                enabled: z.boolean(),
+                introduction: z.string().max(600),
+                instructions: z.string().max(4000).optional(),
+                max_replies: z.number().int().min(1).max(TETO_DE_RESPOSTAS).optional(),
+              })
+              .refine((a) => !a.enabled || DIZ_QUE_E_VIRTUAL.test(a.introduction), {
+                path: ["introduction"],
+                message: "after_hours_introduction_must_say_virtual",
+              })
+              .nullable()
+              .optional(),
           })
           .nullable()
           .optional()

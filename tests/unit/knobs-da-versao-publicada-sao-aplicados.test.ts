@@ -59,7 +59,13 @@ function consumidoresDe(campo: string): string[] {
   try {
     const saida = execFileSync(
       "git",
-      ["grep", "-l", "-e", `agentConfig.${campo}`, "-e", `agentConfig?.${campo}`, "--", "lib", "workers", "app"],
+      [
+        "grep", "-l",
+        "-e", `agentConfig.${campo}`, "-e", `agentConfig?.${campo}`,
+        // O ramo assistido de `createInboundTurnHandler` chama a mesma config assim.
+        "-e", `operationAgent.${campo}`,
+        "--", "lib", "workers", "app",
+      ],
       { cwd: RAIZ, encoding: "utf8" },
     );
     return saida.split("\n").filter((f) => f !== "" && !f.includes("agent-config"));
